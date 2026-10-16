@@ -1,0 +1,16 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+[Ee]xpress/
+*.bak
+*.orig

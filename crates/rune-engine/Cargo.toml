@@ -1,0 +1,10 @@
+[package]
+name = "rune-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+rune-pdfium = { path = "../rune-pdfium" }
+thiserror = "2.0"
