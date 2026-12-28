@@ -1,0 +1,183 @@
+use eframe::egui::*;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Action {
+    Open,
+    New,
+    Close,
+    Sidebar,
+    FitPage,
+    FitWidth,
+    ZoomIn,
+    ZoomOut,
+    Right,
+    Left,
+    Find,
+    Select,
+    Go,
+    Bookmark,
+    Help,
+    About,
+    Pending,
+}
+use Action::*;
+
+fn item(
+    ui: &mut Ui,
+    action: &mut Option<Action>,
+    name: &str,
+    shortcut: &str,
+    id: Action,
+    enabled: bool,
+) {
+    let hint = if id == Pending {
+        "Placeholder"
+    } else {
+        shortcut
+    };
+    if ui
+        .add_enabled(
+            enabled && id != Pending,
+            Button::new(name)
+                .shortcut_text(hint)
+                .min_size(vec2(225., 25.)),
+        )
+        .clicked()
+    {
+        *action = Some(id);
+        ui.close();
+    }
+}
+
+pub fn show(ui: &mut Ui, loaded: bool, sidebar: bool, bookmarked: bool) -> Option<Action> {
+    let mut action = None;
+    let mut bar = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_max(pos2(34., 4.), pos2(230., 30.)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+
+    bar.spacing_mut().item_spacing.x = 1.;
+    MenuBar::new().ui(&mut bar, |ui| {
+        ui.spacing_mut().button_padding = vec2(8., 5.);
+        ui.menu_button("File", |ui| {
+            item(ui, &mut action, "Open PDF…", "Ctrl+O", Open, true);
+            item(ui, &mut action, "New window", "Ctrl+N", New, true);
+            ui.separator();
+            item(ui, &mut action, "Save as…", "", Pending, false);
+            item(ui, &mut action, "Print…", "", Pending, false);
+            ui.separator();
+            item(ui, &mut action, "Close window", "Ctrl+W", Close, true);
+        });
+        ui.menu_button("View", |ui| {
+            item(ui, &mut action, "Go to page…", "Ctrl+G", Go, loaded);
+            item(
+                ui,
+                &mut action,
+                if sidebar {
+                    "Hide sidebar"
+                } else {
+                    "Show sidebar"
+                },
+                "F9",
+                Sidebar,
+                loaded,
+            );
+            ui.separator();
+            for (name, key, id) in [
+                ("Zoom in", "Ctrl++", ZoomIn),
+                ("Zoom out", "Ctrl+−", ZoomOut),
+                ("Fit page", "Ctrl+0", FitPage),
+                ("Fit width", "Ctrl+2", FitWidth),
+            ] {
+                item(ui, &mut action, name, key, id, loaded);
+            }
+            ui.separator();
+            item(ui, &mut action, "Rotate right", "Ctrl+R", Right, loaded);
+            item(ui, &mut action, "Rotate left", "Ctrl+Shift+R", Left, loaded);
+            ui.separator();
+            item(ui, &mut action, "Page layout", "", Pending, false);
+            item(ui, &mut action, "Night mode", "", Pending, false);
+        });
+        ui.menu_button("Tools", |ui| {
+            item(
+                ui,
+                &mut action,
+                if bookmarked {
+                    "Remove bookmark"
+                } else {
+                    "Bookmark page"
+                },
+                "Ctrl+B",
+                Bookmark,
+                loaded,
+            );
+            ui.separator();
+            item(ui, &mut action, "Find text…", "Ctrl+F", Find, loaded);
+            item(ui, &mut action, "Select text", "Alt+V", Select, loaded);
+            ui.separator();
+            for name in ["Highlight", "Pen", "Text box", "Signature…"] {
+                item(ui, &mut action, name, "", Pending, false);
+            }
+        });
+        ui.menu_button("Help", |ui| {
+            item(ui, &mut action, "Keyboard shortcuts", "F1", Help, true);
+            item(ui, &mut action, "About Rune", "", About, true);
+        });
+    });
+    action.or_else(|| ui.input(|i| i.events.iter().find_map(|e| shortcut(e, loaded))))
+}
+
+// A quick chord may be pressed and released within a single frame.
+fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
+    let Event::Key {
+        key,
+        modifiers,
+        pressed: true,
+        repeat,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if *repeat && !matches!(key, Key::Plus | Key::Equals | Key::Minus) {
+        return None;
+    }
+    match key {
+        Key::O | Key::T if modifiers.ctrl => Some(Open),
+        Key::N if modifiers.ctrl => Some(New),
+        Key::W | Key::F4 if modifiers.ctrl => Some(Close),
+        Key::F1 => Some(Help),
+        Key::F9 if loaded => Some(Sidebar),
+        Key::V if loaded && modifiers.alt => Some(Select),
+        _ if !loaded || !modifiers.ctrl => None,
+        Key::F => Some(Find),
+        Key::G => Some(Go),
+        Key::B => Some(Bookmark),
+        Key::R => Some(if modifiers.shift { Left } else { Right }),
+        Key::Num0 => Some(FitPage),
+        Key::Num2 => Some(FitWidth),
+        Key::Plus | Key::Equals => Some(ZoomIn),
+        Key::Minus => Some(ZoomOut),
+        _ => None,
+    }
+}
+#[test]
+fn shortcuts() {
+    for (key, cmd) in [
+        (Key::O, Open),
+        (Key::T, Open),
+        (Key::N, New),
+        (Key::W, Close),
+    ] {
+        let event = Event::Key {
+            key,
+            modifiers: Modifiers::CTRL,
+            pressed: true,
+            physical_key: None,
+            repeat: false,
+        };
+        assert!(shortcut(&event, false) == Some(cmd));
+        assert!(shortcut(&event, true) == Some(cmd));
+    }
+}

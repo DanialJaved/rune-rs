@@ -1,0 +1,333 @@
+use super::*;
+impl Shell {
+    pub(super) fn receive(&mut self, ctx: &Context) {
+        let Some(reply) = self.reader.poll() else {
+            return;
+        };
+        match reply {
+            Err(e) => self.error = Some(e),
+            Ok(Output::Opened(info)) => {
+                self.sizes = info.sizes;
+                self.count = self.sizes.len() as i32;
+                self.side.chapters = info.chapters;
+            }
+            Ok(Output::Painted(req, result)) if req.rotation == self.rotation => {
+                if req.thumbnail {
+                    self.side.thumbs.insert(
+                        req.page,
+                        result.ok().map(|r| {
+                            ctx.load_texture(
+                                "thumbnail",
+                                ColorImage::from_rgba_unmultiplied(r.size, &r.rgba),
+                                TextureOptions::LINEAR,
+                            )
+                        }),
+                    );
+                } else if self.request(req.page) == req {
+                    self.pages.insert(
+                        req.page,
+                        result.ok().map(|r| Sheet {
+                            texture: ctx.load_texture(
+                                "page",
+                                ColorImage::from_rgba_unmultiplied(r.size, &r.rgba),
+                                TextureOptions::NEAREST,
+                            ),
+                            letters: r.letters,
+                        }),
+                    );
+                }
+            }
+            Ok(Output::Found {
+                query,
+                next,
+                hits,
+                has_text,
+                skipped,
+            }) => self.find.accept(query, next, hits, has_text, skipped),
+            _ => {}
+        }
+    }
+    fn request(&self, page: i32) -> Request {
+        let size = self.layout.pages[page as usize].size * self.layout.key.unwrap().4;
+        Request {
+            path: self.path.clone().unwrap(),
+            page,
+            rotation: self.rotation,
+            thumbnail: false,
+            bounds: [size.x.round() as u32, size.y.round() as u32],
+        }
+    }
+    pub(super) fn reading(
+        &mut self,
+        ui: &mut Ui,
+        t: Palette,
+        mut canvas: Rect,
+        mut action: Option<Action>,
+    ) {
+        let ctx = ui.ctx().clone();
+        let key = |k| ctx.input(|i| i.key_pressed(k));
+        let dpi = ctx.pixels_per_point();
+        let old = self.page;
+        let mut need = None;
+        let mut picked = false;
+        if !self.side.hidden {
+            let width = (canvas.width() * 0.21).clamp(164., 212.);
+            let panel = Rect::from_min_size(canvas.min, vec2(width, canvas.height()));
+            let (select, missing) = self.side.draw(ui, panel, t, self.page, self.count);
+            need = missing;
+            if let Some(n) = select {
+                self.page = n;
+                picked = true;
+            }
+            canvas.min.x = panel.right() + 1.;
+        }
+
+        let goto = self.find.bar(ui, &mut canvas, action, self.count, t);
+        if let Some(n) = goto {
+            self.page = n
+        }
+        let mut view = canvas.shrink(16.);
+        view.max.y -= 44.;
+        action = self.controls(ui, t, canvas).or(action);
+        let reading = !Popup::is_any_open(&ctx) && self.dialog.is_none() && self.notice.is_none();
+        let keyboard = reading && !(self.find.mode.is_some() && ctx.egui_wants_keyboard_input());
+        let wheel = if reading
+            && ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| canvas.contains(p)))
+        {
+            ctx.input(|i| i.smooth_scroll_delta())
+        } else {
+            Vec2::ZERO
+        };
+        if keyboard && key(Key::F) && action.is_none() {
+            action = Some(if self.wide || self.zoom != 1. {
+                Action::FitPage
+            } else {
+                Action::FitWidth
+            })
+        }
+        let before = (self.wide, self.zoom, self.rotation);
+        match action {
+            Some(Action::FitPage | Action::FitWidth) => {
+                self.wide = action == Some(Action::FitWidth);
+                self.zoom = 1.;
+            }
+            Some(Action::Right) => self.rotation = (self.rotation + 1) % 4,
+            Some(Action::Left) => self.rotation = (self.rotation + 3) % 4,
+            Some(Action::ZoomIn) => self.zoom = (self.zoom * 1.25).min(5.),
+            Some(Action::ZoomOut) => self.zoom = (self.zoom / 1.25).max(0.25),
+            _ => {}
+        }
+        if keyboard {
+            if key(Key::ArrowLeft) || key(Key::PageUp) {
+                self.page -= 1;
+            }
+            if key(Key::ArrowRight) || key(Key::PageDown) {
+                self.page += 1;
+            }
+            if key(Key::Home) {
+                self.page = 0;
+            }
+            if key(Key::End) {
+                self.page = self.count - 1;
+            }
+
+            if key(Key::ArrowDown) {
+                self.scroll += 48.;
+            }
+            if key(Key::ArrowUp) {
+                self.scroll -= 48.;
+            }
+        }
+        if before.2 != self.rotation {
+            self.side.thumbs.clear();
+        }
+        if let Some(hit) = self.find.target {
+            self.page = hit.page
+        }
+        self.page = self.page.clamp(0, self.count - 1);
+        let changed = self.layout.update(
+            &self.sizes,
+            view.size(),
+            self.wide,
+            self.zoom,
+            self.rotation,
+            dpi,
+        );
+        if changed {
+            self.pages.clear();
+            self.pan = 0.;
+        }
+        let jump = changed
+            || old != self.page
+            || picked
+            || goto.is_some()
+            || keyboard && (key(Key::Home) || key(Key::End));
+        if jump {
+            self.scroll = self.layout.jump(self.page as usize, view.height());
+        }
+        if let Some(hit) = self.find.target {
+            if let Some(Some(sheet)) = self.pages.get(&hit.page) {
+                if let Some(letter) = sheet.letters.get(hit.start) {
+                    let page = &self.layout.pages[hit.page as usize];
+                    let [x, y, _, _] = letter.bounds;
+                    if page.size.y > view.height() {
+                        self.scroll = page.top + (page.size.y * y - view.height() * 0.4) as f64;
+                    }
+                    let max = ((page.size.x - view.width()) / 2.).max(0.);
+                    self.pan = ((x - 0.5) * page.size.x).clamp(-max, max);
+                }
+                self.find.target = None;
+            } else if self.pages.contains_key(&hit.page) {
+                self.find.target = None;
+            }
+        }
+        let hand = ui.interact(view, ui.scope_id().with("hand"), Sense::click_and_drag());
+        let mut drag = hand.drag_delta();
+        if hand.clicked() {
+            self.find.selection = None;
+        }
+        if hand.drag_started() {
+            self.find.selection = None;
+            if let Some(pt) = ctx.input(|i| i.pointer.press_origin()) {
+                for (&n, sheet) in &self.pages {
+                    let Some(sheet) = sheet else { continue };
+                    let r = self.layout.pages[n as usize].rect(view, self.scroll, self.pan, dpi);
+                    if r.contains(pt)
+                        && let Some((i, d)) = find::nearest(&sheet.letters, r, pt)
+                        && (d <= 5. || self.find.select_mode)
+                    {
+                        self.find.selection = Some((n, i, i));
+                        break;
+                    }
+                }
+            }
+        }
+        if hand.dragged()
+            && let Some((n, _, end)) = &mut self.find.selection
+        {
+            drag = Vec2::ZERO;
+            let r = self.layout.pages[*n as usize].rect(view, self.scroll, self.pan, dpi);
+            if let Some(Some(sheet)) = self.pages.get(n)
+                && let Some(pt) = hand.interact_pointer_pos()
+                && let Some((i, _)) = find::nearest(&sheet.letters, r, pt)
+            {
+                *end = i;
+            }
+        }
+        if keyboard
+            && ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Copy)))
+            && let Some((n, a, b)) = self.find.selection
+            && let Some(Some(sheet)) = self.pages.get(&n)
+        {
+            ctx.copy_text(
+                sheet
+                    .letters
+                    .iter()
+                    .skip(a.min(b))
+                    .take(a.abs_diff(b) + 1)
+                    .map(|l| l.value)
+                    .collect(),
+            );
+        }
+        self.scroll -= (wheel.y + drag.y) as f64;
+        let dx = ((self.layout.width - view.width()) * 0.5).max(0.);
+        self.pan = (self.pan - wheel.x - drag.x).clamp(-dx, dx);
+        self.scroll = self.scroll.clamp(0., self.layout.max);
+        if self.layout.max > 0. {
+            let track = Rect::from_min_size(
+                pos2(canvas.right() - 12., view.top()),
+                vec2(11., view.height()),
+            );
+            let height =
+                (view.height() / (1. + (self.layout.max / view.height() as f64) as f32)).max(25.);
+            let range = track.height() - height;
+            let response = ui.interact(
+                track,
+                ui.scope_id().with("scrollbar"),
+                Sense::click_and_drag(),
+            );
+            if (response.clicked() || response.dragged())
+                && let Some(pt) = response.interact_pointer_pos()
+            {
+                self.scroll = ((pt.y - track.top() - height * 0.5) / range).clamp(0., 1.) as f64
+                    * self.layout.max;
+            }
+            let y = track.top() + range * (self.scroll / self.layout.max) as f32;
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(track.left() + 2., y), vec2(6., height)),
+                3,
+                t.muted.gamma_multiply(0.65),
+            );
+        }
+        self.page = self.layout.current(self.scroll, view.height()) as i32;
+        if self.page != old {
+            self.side.jump = !picked;
+            ctx.request_repaint();
+        }
+
+        let range = self.layout.visible(self.scroll, view.height());
+        self.pages.retain(|n, _| range.contains(&(*n as usize)));
+        let p = ui.painter().with_clip_rect(view);
+        let mut missing = None;
+        let mut cursor = if self.find.select_mode {
+            CursorIcon::Text
+        } else {
+            CursorIcon::Grab
+        };
+        for n in range {
+            let r = self.layout.pages[n].rect(view, self.scroll, self.pan, dpi);
+            let page = n as i32;
+            match self.pages.get(&page) {
+                Some(Some(sheet)) => {
+                    p.image(
+                        sheet.texture.id(),
+                        r,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                    self.find.mark(&p, page, &sheet.letters, r);
+                    if let Some(pt) = hand.hover_pos()
+                        && r.contains(pt)
+                        && find::nearest(&sheet.letters, r, pt).is_some_and(|(_, d)| d <= 5.)
+                    {
+                        cursor = CursorIcon::Text;
+                    }
+                }
+                fail => {
+                    p.rect_filled(r, 0, t.paper);
+                    let text = if fail.is_none() {
+                        if missing.is_none() || page == self.page {
+                            missing = Some(page)
+                        }
+                        "Loading…"
+                    } else {
+                        "Page unavailable"
+                    };
+                    label(&p, r.center(), text, 13., t.muted);
+                }
+            }
+        }
+        hand.on_hover_cursor(cursor);
+        if self.reader.idle() {
+            if let Some(n) = missing {
+                self.reader.request(Job::Render(self.request(n)));
+            } else if let Some(n) = need {
+                self.reader.request(Job::Render(Request {
+                    thumbnail: true,
+                    bounds: [244, 218],
+                    ..self.request(n)
+                }));
+            } else if self.find.mode == Some(Action::Find)
+                && !self.find.query.is_empty()
+                && self.find.next < self.count
+            {
+                let start = self.find.next;
+                self.reader.request(Job::Find {
+                    query: self.find.query.clone(),
+                    start,
+                    end: (start + 8).min(self.count),
+                });
+            }
+        }
+    }
+}

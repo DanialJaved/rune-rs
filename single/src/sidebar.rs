@@ -1,0 +1,247 @@
+use super::*;
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Default)]
+pub struct Sidebar {
+    pub pane: usize,
+    pub bookmarks: BTreeSet<i32>,
+    pub thumbs: HashMap<i32, Option<TextureHandle>>,
+    pub chapters: Vec<document::Chapter>,
+    pub jump: bool,
+    pub hidden: bool,
+}
+fn icon(p: &Painter, c: Pos2, index: usize, color: Color32) {
+    let pen = Stroke::new(1.45, color);
+    let at = |x, y| c + vec2(x, y);
+    match index {
+        0 => {
+            for x in [-4., 4.] {
+                for y in [-4., 4.] {
+                    p.rect_stroke(
+                        Rect::from_center_size(at(x, y), Vec2::splat(5.5)),
+                        1,
+                        pen,
+                        StrokeKind::Middle,
+                    );
+                }
+            }
+        }
+        1 => {
+            for y in [-5., 0., 5.] {
+                p.circle_filled(at(-6., y), 1.1, color);
+                p.line_segment([at(-2., y), at(7., y)], pen);
+            }
+        }
+        2 => {
+            p.add(Shape::closed_line(
+                vec![
+                    at(-5., -7.),
+                    at(5., -7.),
+                    at(5., 7.),
+                    at(0., 3.5),
+                    at(-5., 7.),
+                ],
+                pen,
+            ));
+        }
+        _ => {
+            p.rect_stroke(
+                Rect::from_center_size(c, vec2(16., 13.)),
+                2,
+                pen,
+                StrokeKind::Middle,
+            );
+            p.line_segment([at(-2., -6.), at(-2., 6.)], pen);
+        }
+    }
+}
+pub fn toggle(ui: &mut Ui, palette: Palette) -> bool {
+    let c = pos2(248., 17.);
+    ui.painter()
+        .vline(225., 9. ..=25., Stroke::new(1., palette.edge));
+    let hit = button(
+        ui,
+        Rect::from_center_size(c, vec2(32., 26.)),
+        "Toggle sidebar  ·  F9",
+        palette.hover,
+    );
+    icon(ui.painter(), c, 3, palette.fg);
+    hit
+}
+
+impl Sidebar {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        t: Palette,
+        page: i32,
+        count: i32,
+    ) -> (Option<i32>, Option<i32>) {
+        let p = ui.painter().clone();
+        let bottom = area.bottom() - 44.;
+        p.rect_filled(area, 0, t.paper);
+        p.vline(area.right(), area.y_range(), Stroke::new(1., t.edge));
+        p.hline(area.x_range(), bottom, Stroke::new(1., t.edge));
+        let titles = ["Thumbnails", "Chapters", "Bookmarks"];
+        for (i, title) in titles.iter().enumerate() {
+            let w = (area.width() - 16.) / 3.;
+            let c = pos2(area.left() + 8. + w * (i as f32 + 0.5), bottom + 22.);
+            let r = Rect::from_center_size(c, vec2(w - 4., 30.));
+            if button(ui, r, title, t.hover) {
+                self.pane = i;
+                self.jump = true;
+            }
+            if self.pane == i {
+                p.rect_filled(r, 6, t.tint);
+            }
+            icon(&p, c, i, if self.pane == i { t.accent } else { t.muted });
+        }
+        let top = area.top() + 21.;
+        p.text(
+            pos2(15., top),
+            Align2::LEFT_CENTER,
+            titles[self.pane],
+            FontId::proportional(14.),
+            t.fg,
+        );
+        let body = Rect::from_min_max(
+            pos2(area.left() + 1., top + 21.),
+            pos2(area.right() - 1., bottom - 1.),
+        );
+        let mut panel = ui.new_child(
+            UiBuilder::new()
+                .max_rect(body)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        panel.set_clip_rect(body);
+        let mut select = None;
+        let mut need = None;
+        match self.pane {
+            0 => {
+                panel.spacing_mut().item_spacing.y = 0.;
+                let mut scroll = ScrollArea::vertical().id_salt("pages").auto_shrink(false);
+                let row = 151.;
+                if self.jump && count > 0 {
+                    scroll = scroll.vertical_scroll_offset(
+                        (page as f32 * row - (body.height() - row) * 0.5).max(0.),
+                    );
+                    self.jump = false;
+                }
+                scroll.show_rows(&mut panel, row, count as usize, |ui, range| {
+                    if self.thumbs.len() > 32 {
+                        self.thumbs.retain(|n, _| range.contains(&(*n as usize)));
+                    }
+                    for i in range {
+                        let n = i as i32;
+                        let (r, response) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
+                        response.widget_info(|| {
+                            WidgetInfo::labeled(Role::Button, true, format!("Page {}", n + 1))
+                        });
+                        if response.clicked() {
+                            select = Some(n)
+                        }
+                        let c = pos2(body.center().x, r.center().y - 12.);
+                        let p = ui.painter();
+                        if response.hovered() {
+                            p.rect_filled(r.shrink2(vec2(9., 2.)), 7, t.hover);
+                        }
+                        match self.thumbs.get(&n) {
+                            Some(Some(tex)) => {
+                                let s = tex.resolution_vec2();
+                                let size = s * (122. / s.x).min(109. / s.y);
+                                let page_rect = Rect::from_center_size(c, size);
+                                p.rect_filled(
+                                    page_rect.translate(vec2(0., 1.)).expand(1.),
+                                    2,
+                                    Color32::from_black_alpha(30),
+                                );
+                                p.image(
+                                    tex.id(),
+                                    page_rect,
+                                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                    Color32::WHITE,
+                                );
+                                if page == n {
+                                    p.rect_stroke(
+                                        page_rect.expand(4.),
+                                        4,
+                                        Stroke::new(2., t.accent),
+                                        StrokeKind::Middle,
+                                    );
+                                }
+                            }
+                            Some(None) => label(p, c, "Unavailable", 12., t.muted),
+                            None => {
+                                need.get_or_insert(n);
+                                label(p, c, "…", 13., t.muted);
+                            }
+                        }
+                        label(
+                            p,
+                            pos2(c.x, r.bottom() - 14.),
+                            &(n + 1).to_string(),
+                            12.,
+                            if page == n { t.accent } else { t.muted },
+                        );
+                    }
+                });
+            }
+            1 => {
+                if self.chapters.is_empty() {
+                    label(&p, body.center(), "No embedded chapters", 12., t.muted);
+                }
+                let active = self
+                    .chapters
+                    .iter()
+                    .rposition(|c| c.page.is_some_and(|n| n <= page));
+                ScrollArea::vertical()
+                    .id_salt("outline")
+                    .show(&mut panel, |ui| {
+                        ui.set_width(body.width() - 12.);
+                        for (i, c) in self.chapters.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.add_space(6. + 12. * c.depth.min(5) as f32);
+                                if ui
+                                    .add_enabled(
+                                        c.page.is_some(),
+                                        Button::selectable(active == Some(i), &c.title).wrap(),
+                                    )
+                                    .clicked()
+                                {
+                                    select = c.page
+                                }
+                            });
+                        }
+                    });
+            }
+            _ => {
+                panel.label(RichText::new("This window only").size(12.).color(t.muted));
+                if self.bookmarks.is_empty() {
+                    label(&p, body.center(), "No bookmarks", 13., t.fg);
+                    label(
+                        &p,
+                        body.center() + vec2(0., 22.),
+                        "Ctrl+B to add one",
+                        12.,
+                        t.muted,
+                    );
+                }
+                ScrollArea::vertical()
+                    .id_salt("marks")
+                    .show(&mut panel, |ui| {
+                        for &n in &self.bookmarks {
+                            if ui
+                                .selectable_label(page == n, format!("Page {}", n + 1))
+                                .clicked()
+                            {
+                                select = Some(n)
+                            }
+                        }
+                    });
+            }
+        }
+        (select, need)
+    }
+}
