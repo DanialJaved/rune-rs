@@ -11,17 +11,37 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 - Ctrl+F starts a case-insensitive literal search. Use Enter or F3 to advance, Shift+F3 to go back and Esc to dismiss. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M02 annotations
+
+The Tools menu sets the active tool shown in the title bar. An asterisk marks unsaved edits. Esc returns to reading.
+
+- Choose Highlight (Ctrl+H), Underline (Ctrl+U) or Strikeout, then drag over text on one page. Choosing a markup tool with text already selected applies it immediately.
+- Choose Pen (Ctrl+E) and draw. Each stroke is a separate PDF ink annotation.
+- Choose Note (Ctrl+6), click a page, enter a comment and press Ctrl+Enter.
+- Choose Select annotation and click a mark to inspect it. Delete removes a supported, unlocked mark. Ctrl+Z undoes an edit and Ctrl+Y redoes it. History is local to that window.
+- File → Save as (Ctrl+Shift+S or Ctrl+S) writes a new PDF. Choose an unused filename. The source remains open. To continue from the saved copy, open it in a separate window.
+
+PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Colours and pen width are fixed. Free text boxes and signatures remain disabled.
+
 ## Development
 
 Build and test from the single directory in PowerShell. Install Rust with Cargo and a working x64 Windows linker. Before testing or running, place a compatible x64 PDFium DLL at the repository root. Git excludes build outputs, and the DLL must be supplied separately. The verified local DLL has SHA-256 `03CC8DE22238EA9FFBBF41703F8EF8AAE77FAEAB735583815481F5C2C70A63C7`.
 
 This independent x64 Windows Cargo workspace uses the local `../pdfium.dll` at its build-time absolute path. Keep the checkout in place. Run `./build.ps1` or `./build.ps1 -Test` here in PowerShell. The script detects the portable LLVM-MinGW UCRT toolchain under target and uses stable-x86_64-pc-windows-gnullvm. Cargo clean removes the portable tools and local build snapshots too. To restore the tools, unpack the [LLVM-MinGW archive](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) under target or use a configured MSVC Rust environment.
 
-Each window owns one PDFium worker. It reads page sizes and the outline on open. The reader requests visible pages first, followed by sidebar thumbnails and search in batches of eight pages. Page raster dimensions are capped at 4096 pixels per side. Tile rendering and annotation editing are deferred.
+Each window owns one PDFium worker. It reads page sizes and the outline on open. The reader requests visible pages first, followed by sidebar thumbnails and search in batches of eight pages. Page raster dimensions are capped at 4096 pixels per side. Tile rendering remains deferred.
 
 The reading_flow test feeds pointer, keyboard and wheel events to the app through an offscreen egui frame. It checks the copy command without changing the system clipboard. Set RUNE_TEST_CAPTURES=1 to render PNGs into target using wgpu. These images show reader content without native window controls.
 
 Coastal Notes has four mixed-size pages, four outline entries and four occurrences of “tide”. NoText has a vector shape and no text layer. Tests also use the existing 1,000-page corpus book.
+
+For the debug executable, run the following from the single directory to exercise the reader and a second independent process offscreen. These checks use only synthetic fixtures. A successful run exits with code zero. Generated PDF copies and captures stay under target. The test supplies the destination path directly, so separately check the Windows file picker and live caption controls when the desktop is available.
+
+```powershell
+$env:RUNE_TEST_CAPTURES = '1'
+./target/debug/rune-single.exe --check-reader | Out-Null
+if ($LASTEXITCODE) { throw "Offscreen reader check failed" }
+```
 
 ## Local milestones
 
@@ -34,4 +54,4 @@ cargo fmt --check
 git status --short --untracked-files=all -- .
 ```
 
-Review and stage only the intended reader files. Inspect the complete staged diff, then make a descriptive local commit and give the tested milestone a unique annotated tag such as `rune-single-m01-continuous-reader`. Verify the tag points at the commit and check the status of this directory. Keep local builds, screenshots, toolchains, runtime DLLs, logs and personal documents outside the commit.
+Review and stage only the intended reader files. Inspect the complete staged diff, then make a descriptive local commit and give the tested milestone a unique annotated tag such as `rune-single-m01-continuous-reader`. Verify the tag points at the commit and check the status of this directory. Keep local builds, screenshots, toolchains, runtime DLLs, logs and personal documents outside the commit. Verify that origin is still the private DanialJaved/rune-rs repository before pushing the tested main commit and its specific tag. Compare GitHub's main and peeled tag hashes with the local commit after syncing.

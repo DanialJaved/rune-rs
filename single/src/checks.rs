@@ -176,9 +176,58 @@ impl TestReader {
     }
 }
 
-#[test]
-fn reading_flow() {
+#[cfg_attr(test, test)]
+pub(super) fn reading_flow() {
     let mut r = TestReader::new("fixtures/Coastal Notes.pdf");
+    // Match production isolation: a second process gets a separate PDFium
+    // instance and the same source while this process holds unsaved edits.
+    if std::env::var_os("RUNE_TEST_SECOND_WINDOW").is_some() {
+        r.settle();
+        assert!(r.app.pages[&0].as_ref().unwrap().marks.is_empty());
+        r.press(Key::ArrowRight, Modifiers::NONE);
+        r.press(Key::R, Modifiers::CTRL);
+        r.press(Key::Equals, Modifiers::CTRL);
+        assert_eq!((r.app.page, r.app.rotation, r.app.zoom), (1, 1, 1.25));
+        r.press(Key::E, Modifiers::CTRL);
+        let start = pos2(600., 242.);
+        r.step(vec![Event::PointerMoved(start)]);
+        r.step(vec![mouse(start, true)]);
+        r.step(vec![Event::PointerMoved(pos2(650., 298.))]);
+        r.step(vec![mouse(pos2(650., 298.), false)]);
+        r.settle();
+        let bounds = r.app.pages[&1].as_ref().unwrap().marks[0].bounds;
+        let copy = PathBuf::from(format!(
+            "target/rotated-{}-{}.pdf",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        r.app.editor.queue_save(copy.clone());
+        r.settle();
+        assert!(!r.app.editor.dirty());
+        r.app.path = Some(copy);
+        r.app.count = 0;
+        r.app.pages.clear();
+        r.app.side = Default::default();
+        r.app.editor = Default::default();
+        r.settle();
+        let m = &r.app.pages[&1].as_ref().unwrap().marks[0];
+        assert_eq!(m.kind, document::Kind::Ink);
+        for (u, v) in bounds.into_iter().zip(m.bounds) {
+            assert!((u - v).abs() < 0.0001);
+        }
+        r.press(Key::Num0, Modifiers::CTRL);
+        r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
+        let upright = r.app.pages[&1].as_ref().unwrap().marks[0].bounds;
+        assert!(
+            (upright[0] - bounds[1]).abs() < 0.0001
+                && (upright[1] - (1. - bounds[2])).abs() < 0.0001
+        );
+        assert_eq!(r.app.page, 1);
+        return;
+    }
     r.settle();
     assert_eq!(r.app.count, 4);
     assert_eq!(r.app.pages.len(), 1);
@@ -208,6 +257,7 @@ fn reading_flow() {
         r.app.find.selection
     );
     r.capture("selection");
+    r.markup_flow();
     r.press(Key::Escape, Modifiers::NONE);
     r.step(vec![
         Event::PointerMoved(pos2(500., 350.)),
@@ -287,4 +337,162 @@ fn reading_flow() {
     r.settle();
     assert_eq!(r.app.find.next, 1);
     assert!(!r.app.find.has_text && !r.app.find.skipped && r.app.find.results.is_empty());
+}
+
+impl TestReader {
+    fn click(&mut self, pt: Pos2) {
+        self.step(vec![Event::PointerMoved(pt)]);
+        self.step(vec![mouse(pt, true)]);
+        self.step(vec![mouse(pt, false)]);
+        self.settle();
+    }
+    fn markup_flow(&mut self) {
+        use document::Kind;
+        let original = self.app.path.clone().unwrap();
+        let bytes = std::fs::read(&original).unwrap();
+        self.press(Key::H, Modifiers::CTRL);
+        assert_eq!(
+            self.app.pages[&0].as_ref().unwrap().marks[0].kind,
+            Kind::Highlight
+        );
+        self.press(Key::E, Modifiers::CTRL);
+        let at = pos2(430., 325.);
+        self.step(vec![Event::PointerMoved(at)]);
+        self.step(vec![mouse(at, true)]);
+        for pt in [
+            pos2(455., 340.),
+            pos2(503., 310.),
+            pos2(550., 329.),
+            pos2(610., 304.),
+        ] {
+            self.step(vec![Event::PointerMoved(pt)]);
+        }
+        self.step(vec![mouse(pos2(610., 304.), false)]);
+        self.settle();
+        assert_eq!(
+            self.app.pages[&0].as_ref().unwrap().marks[1].kind,
+            Kind::Ink
+        );
+        self.press(Key::Num6, Modifiers::CTRL);
+        let note = pos2(790., 208.);
+        self.click(note);
+        assert!(self.app.editor.blocked());
+        self.step(vec![Event::Text("Check the tide table".into())]);
+        self.press(Key::Enter, Modifiers::CTRL);
+        let marks = &self.app.pages[&0].as_ref().unwrap().marks;
+        assert_eq!(marks[2].contents, "Check the tide table");
+        assert!(self.app.editor.dirty());
+        self.press(Key::Escape, Modifiers::NONE);
+        self.capture("m02-annotations");
+        self.click(pos2(141., 17.));
+        for _ in 0..18 {
+            self.step(vec![]);
+        }
+        self.capture("m02-tools");
+        self.click(pos2(175., 187.));
+        assert_eq!(self.app.editor.tool, editor::Tool::Inspect);
+        self.click(note);
+        assert!(self.app.editor.deletable());
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        self.capture("m02-note");
+        self.press(Key::Delete, Modifiers::NONE);
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 3);
+        self.press(Key::Y, Modifiers::CTRL);
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
+        self.press(Key::Z, Modifiers::CTRL);
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        if cfg!(test) {
+            command.args(["--exact", "checks::reading_flow", "--nocapture"]);
+        } else {
+            command.arg("--check-reader");
+        }
+        let child = command
+            .env("RUNE_TEST_SECOND_WINDOW", "1")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success()
+                && (!cfg!(test) || String::from_utf8_lossy(&child.stdout).contains("1 passed")),
+            "{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert_eq!(
+            (self.app.page, self.app.rotation, self.app.zoom),
+            (0, 0, 1.)
+        );
+        assert!(self.app.editor.dirty());
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 3);
+        self.press(Key::W, Modifiers::CTRL);
+        assert!(self.app.editor.blocked());
+        self.press(Key::Escape, Modifiers::NONE);
+        // Drag real text in an active markup tool rather than using a
+        // pre-existing selection. Keep the saved sample useful for review.
+        for (kind, word) in [
+            (Kind::Underline, "low water"),
+            (Kind::Strike, "small shells"),
+        ] {
+            self.app.editor.tool = editor::Tool::Draw(kind);
+            let letters = &self.app.pages[&0].as_ref().unwrap().letters;
+            let index = letters
+                .iter()
+                .map(|l| l.value)
+                .collect::<String>()
+                .find(word)
+                .unwrap();
+            let page = self.app.layout.pages[0].rect(
+                Rect::from_min_max(pos2(229., 51.), pos2(1008., 700.)),
+                0.,
+                0.,
+                1.,
+            );
+            let start = find::glyph(&letters[index], page).center();
+            let end = find::glyph(&letters[index + word.len() - 1], page).center();
+            self.step(vec![Event::PointerMoved(start)]);
+            self.step(vec![mouse(start, true)]);
+            self.step(vec![Event::PointerMoved(end)]);
+            self.step(vec![mouse(end, false)]);
+            self.settle();
+            assert_eq!(
+                self.app.pages[&0]
+                    .as_ref()
+                    .unwrap()
+                    .marks
+                    .last()
+                    .unwrap()
+                    .kind,
+                kind
+            );
+        }
+        let copy = PathBuf::from(format!(
+            "target/m02-copy-{}-{}.pdf",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        self.app.editor.queue_save(copy.clone());
+        self.settle();
+        assert!(!self.app.editor.dirty());
+        self.press(Key::Escape, Modifiers::NONE);
+        assert_eq!(std::fs::read(&original).unwrap(), bytes);
+        self.app.editor = Default::default();
+        self.app.path = Some(copy);
+        self.app.count = 0;
+        self.app.pages.clear();
+        self.app.side = Default::default();
+        self.settle();
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 5);
+        self.capture("m02-reopened");
+        self.app.path = Some(original);
+        self.app.count = 0;
+        self.app.pages.clear();
+        self.app.side = Default::default();
+        self.settle();
+        assert!(self.app.pages[&0].as_ref().unwrap().marks.is_empty());
+    }
 }

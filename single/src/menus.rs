@@ -1,7 +1,14 @@
+use super::document::Kind;
+use super::editor::Tool;
 use eframe::egui::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    Save,
+    ToolMode(Tool),
+    Undo,
+    Redo,
+    Delete,
     Open,
     New,
     Close,
@@ -49,7 +56,13 @@ fn item(
     }
 }
 
-pub fn show(ui: &mut Ui, loaded: bool, sidebar: bool, bookmarked: bool) -> Option<Action> {
+pub fn show(
+    ui: &mut Ui,
+    loaded: bool,
+    sidebar: bool,
+    bookmarked: bool,
+    editor: &super::editor::Editor,
+) -> Option<Action> {
     let mut action = None;
     let mut bar = ui.new_child(
         UiBuilder::new()
@@ -64,7 +77,14 @@ pub fn show(ui: &mut Ui, loaded: bool, sidebar: bool, bookmarked: bool) -> Optio
             item(ui, &mut action, "Open PDF…", "Ctrl+O", Open, true);
             item(ui, &mut action, "New window", "Ctrl+N", New, true);
             ui.separator();
-            item(ui, &mut action, "Save as…", "", Pending, false);
+            item(
+                ui,
+                &mut action,
+                "Save as…",
+                "Ctrl+Shift+S",
+                Save,
+                loaded && !editor.busy(),
+            );
             item(ui, &mut action, "Print…", "", Pending, false);
             ui.separator();
             item(ui, &mut action, "Close window", "Ctrl+W", Close, true);
@@ -116,7 +136,37 @@ pub fn show(ui: &mut Ui, loaded: bool, sidebar: bool, bookmarked: bool) -> Optio
             item(ui, &mut action, "Find text…", "Ctrl+F", Find, loaded);
             item(ui, &mut action, "Select text", "Alt+V", Select, loaded);
             ui.separator();
-            for name in ["Highlight", "Pen", "Text box", "Signature…"] {
+            for (tool, key) in [
+                (Tool::Read, "Esc"),
+                (Tool::Inspect, ""),
+                (Tool::Draw(Kind::Highlight), "Ctrl+H"),
+                (Tool::Draw(Kind::Underline), "Ctrl+U"),
+                (Tool::Draw(Kind::Strike), ""),
+                (Tool::Draw(Kind::Ink), "Ctrl+E"),
+                (Tool::Draw(Kind::Note), "Ctrl+6"),
+            ] {
+                item(
+                    ui,
+                    &mut action,
+                    tool.label(),
+                    key,
+                    ToolMode(tool),
+                    loaded && !editor.busy(),
+                );
+            }
+            ui.separator();
+            item(
+                ui,
+                &mut action,
+                "Delete annotation",
+                "Del",
+                Delete,
+                editor.deletable(),
+            );
+            item(ui, &mut action, "Undo", "Ctrl+Z", Undo, editor.can_undo());
+            item(ui, &mut action, "Redo", "Ctrl+Y", Redo, editor.can_redo());
+            ui.separator();
+            for name in ["Text box", "Signature…"] {
                 item(ui, &mut action, name, "", Pending, false);
             }
         });
@@ -151,6 +201,14 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::F9 if loaded => Some(Sidebar),
         Key::V if loaded && modifiers.alt => Some(Select),
         _ if !loaded || !modifiers.ctrl => None,
+        Key::S => Some(Save),
+        Key::Z if modifiers.shift => Some(Redo),
+        Key::Z => Some(Undo),
+        Key::Y => Some(Redo),
+        Key::H => Some(ToolMode(Tool::Draw(Kind::Highlight))),
+        Key::U => Some(ToolMode(Tool::Draw(Kind::Underline))),
+        Key::E => Some(ToolMode(Tool::Draw(Kind::Ink))),
+        Key::Num6 => Some(ToolMode(Tool::Draw(Kind::Note))),
         Key::F => Some(Find),
         Key::G => Some(Go),
         Key::B => Some(Bookmark),

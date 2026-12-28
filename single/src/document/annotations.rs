@@ -1,0 +1,616 @@
+//! Worker-only PDFium annotation calls. Device coordinates are normalized
+//! against the page as displayed at the time of each gesture.
+use super::*;
+use std::{fs::File, io::Write, path::Path};
+type ResultOf<T> = Result<T, &'static str>;
+type Pt = [f32; 2];
+const GRID: i32 = 100000;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Kind {
+    Note = 1,
+    Highlight = 9,
+    Underline = 10,
+    Strike = 12,
+    Ink = 15,
+}
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::Highlight => "Highlight",
+            Self::Underline => "Underline",
+            Self::Strike => "Strikeout",
+            Self::Ink => "Pen",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub index: i32,
+    pub kind: Kind,
+    pub bounds: [f32; 4],
+    pub contents: String,
+    pub locked: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Markup(Kind, Vec<[f32; 4]>),
+    Ink(Vec<Pt>),
+    Note(Pt, String),
+    Delete(i32, Kind),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edit {
+    pub page: i32,
+    pub rotation: i32,
+    pub change: Change,
+}
+
+struct Owned(Handle, unsafe extern "C" fn(Handle));
+impl Drop for Owned {
+    fn drop(&mut self) {
+        unsafe { (self.1)(self.0) }
+    }
+}
+fn required(ok: i32) -> ResultOf<()> {
+    if ok == 0 {
+        Err("PDFium rejected this annotation.")
+    } else {
+        Ok(())
+    }
+}
+fn from_device(lib: &Library, page: Handle, rot: i32, pt: Pt) -> ResultOf<Pt> {
+    unsafe {
+        let convert = api!(
+            lib,
+            FPDF_DeviceToPage,
+            unsafe extern "C" fn(
+                Handle,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                *mut f64,
+                *mut f64,
+            ) -> i32
+        );
+        let unit = |v: f32| (v.clamp(0., 1.) * GRID as f32).round() as i32;
+        let (mut x, mut y) = (0., 0.);
+        required(convert(
+            page,
+            0,
+            0,
+            GRID,
+            GRID,
+            rot,
+            unit(pt[0]),
+            unit(pt[1]),
+            &mut x,
+            &mut y,
+        ))?;
+        Ok([x as f32, y as f32])
+    }
+}
+impl Pdf {
+    fn page_handle(&self, doc: Handle, index: i32) -> ResultOf<Owned> {
+        unsafe {
+            let lib = &self.lib;
+            let load = api!(
+                lib,
+                FPDF_LoadPage,
+                unsafe extern "C" fn(Handle, i32) -> Handle
+            );
+            let close = api!(lib, FPDF_ClosePage, unsafe extern "C" fn(Handle));
+            let p = load(doc, index);
+            if p.is_null() {
+                return Err("Cannot load annotation page.");
+            }
+            Ok(Owned(p, close))
+        }
+    }
+    fn load_copy(&self, path: &Path) -> ResultOf<Owned> {
+        unsafe {
+            let lib = &self.lib;
+            let load = api!(
+                lib,
+                FPDF_LoadDocument,
+                unsafe extern "C" fn(*const i8, *const i8) -> Handle
+            );
+            let close = api!(lib, FPDF_CloseDocument, unsafe extern "C" fn(Handle));
+            let name =
+                CString::new(path.to_str().ok_or("Invalid path")?).map_err(|_| "Invalid path")?;
+            let doc = load(name.as_ptr(), std::ptr::null());
+            if doc.is_null() {
+                return Err("Could not reopen the PDF.");
+            }
+            Ok(Owned(doc, close))
+        }
+    }
+    pub(super) fn marks(&self, page: Handle, rotation: i32) -> ResultOf<Vec<Mark>> {
+        // All handles stay on the owning worker. Rect is left, top, right, bottom.
+        unsafe {
+            let lib = &self.lib;
+            let count = api!(
+                lib,
+                FPDFPage_GetAnnotCount,
+                unsafe extern "C" fn(Handle) -> i32
+            );
+            let get = api!(
+                lib,
+                FPDFPage_GetAnnot,
+                unsafe extern "C" fn(Handle, i32) -> Handle
+            );
+            let close = api!(lib, FPDFPage_CloseAnnot, unsafe extern "C" fn(Handle));
+            let subtype = api!(
+                lib,
+                FPDFAnnot_GetSubtype,
+                unsafe extern "C" fn(Handle) -> i32
+            );
+            let rect = api!(
+                lib,
+                FPDFAnnot_GetRect,
+                unsafe extern "C" fn(Handle, *mut f32) -> i32
+            );
+            let flags = api!(lib, FPDFAnnot_GetFlags, unsafe extern "C" fn(Handle) -> i32);
+            let string = api!(
+                lib,
+                FPDFAnnot_GetStringValue,
+                unsafe extern "C" fn(Handle, *const i8, *mut u16, u32) -> u32
+            );
+            let convert = api!(
+                lib,
+                FPDF_PageToDevice,
+                unsafe extern "C" fn(
+                    Handle,
+                    i32,
+                    i32,
+                    i32,
+                    i32,
+                    i32,
+                    f64,
+                    f64,
+                    *mut i32,
+                    *mut i32,
+                ) -> i32
+            );
+            let point = |x: f32, y: f32| -> ResultOf<Pt> {
+                let (mut a, mut b) = (0, 0);
+                required(convert(
+                    page, 0, 0, GRID, GRID, rotation, x as f64, y as f64, &mut a, &mut b,
+                ))?;
+                Ok([a as f32 / GRID as f32, b as f32 / GRID as f32])
+            };
+            let mut out = vec![];
+            for index in 0..count(page) {
+                let h = get(page, index);
+                if h.is_null() {
+                    continue;
+                }
+                let _guard = Owned(h, close);
+                let kind = match subtype(h) {
+                    1 => Kind::Note,
+                    9 => Kind::Highlight,
+                    10 => Kind::Underline,
+                    12 => Kind::Strike,
+                    15 => Kind::Ink,
+                    _ => continue,
+                };
+                let mut r = [0f32; 4];
+                if rect(h, r.as_mut_ptr()) == 0 {
+                    continue;
+                }
+                let [x, y] = point(r[0], r[1])?;
+                let [u, v] = point(r[2], r[3])?;
+                let key = c"Contents".as_ptr();
+                let len = string(h, key, std::ptr::null_mut(), 0);
+                let contents = if (2..=131072).contains(&len) {
+                    let mut buf = vec![0u16; len as usize / 2];
+                    string(h, key, buf.as_mut_ptr(), len & !1);
+                    String::from_utf16_lossy(&buf).trim_end_matches('\0').into()
+                } else {
+                    String::new()
+                };
+                out.push(Mark {
+                    index,
+                    kind,
+                    bounds: [x.min(u), y.min(v), x.max(u), y.max(v)],
+                    contents,
+                    locked: flags(h) & (64 | 128 | 512) != 0,
+                });
+            }
+            Ok(out)
+        }
+    }
+    fn apply(&self, doc: Handle, edit: &Edit) -> ResultOf<()> {
+        let page = self.page_handle(doc, edit.page)?;
+        let p = page.0;
+        let lib = &self.lib;
+        let point = |pt| from_device(lib, p, edit.rotation, pt);
+        unsafe {
+            let kind = match &edit.change {
+                Change::Delete(index, kind) => {
+                    if !self
+                        .marks(p, edit.rotation)?
+                        .iter()
+                        .any(|m| m.index == *index && m.kind == *kind && !m.locked)
+                    {
+                        return Err("Annotation unavailable or locked.");
+                    }
+                    let remove = api!(
+                        lib,
+                        FPDFPage_RemoveAnnot,
+                        unsafe extern "C" fn(Handle, i32) -> i32
+                    );
+                    return required(remove(p, *index));
+                }
+                Change::Markup(k, _) => *k,
+                Change::Ink(_) => Kind::Ink,
+                Change::Note(..) => Kind::Note,
+            };
+            let create = api!(
+                lib,
+                FPDFPage_CreateAnnot,
+                unsafe extern "C" fn(Handle, i32) -> Handle
+            );
+            let close = api!(lib, FPDFPage_CloseAnnot, unsafe extern "C" fn(Handle));
+            let set_rect = api!(
+                lib,
+                FPDFAnnot_SetRect,
+                unsafe extern "C" fn(Handle, *const f32) -> i32
+            );
+            let set_color = api!(
+                lib,
+                FPDFAnnot_SetColor,
+                unsafe extern "C" fn(Handle, i32, u32, u32, u32, u32) -> i32
+            );
+            let flags = api!(
+                lib,
+                FPDFAnnot_SetFlags,
+                unsafe extern "C" fn(Handle, i32) -> i32
+            );
+            let h = create(p, kind as i32);
+            if h.is_null() {
+                return Err("Cannot create annotation.");
+            }
+            let _guard = Owned(h, close);
+            let (red, green, blue, alpha) = match kind {
+                Kind::Highlight => (255, 224, 45, 115),
+                Kind::Note => (255, 191, 35, 255),
+                Kind::Strike => (217, 52, 54, 255),
+                _ => (25, 98, 220, 255),
+            };
+            required(set_color(h, 0, red, green, blue, alpha))?;
+            required(flags(h, 4))?;
+            let mut bounds = [f32::MAX, f32::MIN, f32::MIN, f32::MAX];
+            let mut include = |[x, y]: Pt| {
+                bounds[0] = bounds[0].min(x);
+                bounds[1] = bounds[1].max(y);
+                bounds[2] = bounds[2].max(x);
+                bounds[3] = bounds[3].min(y);
+            };
+            match &edit.change {
+                Change::Markup(_, lines) => {
+                    if lines.is_empty() {
+                        return Err("Select some text first.");
+                    }
+                    let append = api!(
+                        lib,
+                        FPDFAnnot_AppendAttachmentPoints,
+                        unsafe extern "C" fn(Handle, *const f32) -> i32
+                    );
+                    for &[x, y, u, v] in lines {
+                        let a = point([x, y])?;
+                        let b = point([u, v])?;
+                        include(a);
+                        include(b);
+                        let (l, r, t, b) = (
+                            a[0].min(b[0]),
+                            a[0].max(b[0]),
+                            a[1].max(b[1]),
+                            a[1].min(b[1]),
+                        );
+                        required(append(h, [l, t, r, t, l, b, r, b].as_ptr()))?;
+                    }
+                }
+                Change::Ink(points) => {
+                    let add = api!(
+                        lib,
+                        FPDFAnnot_AddInkStroke,
+                        unsafe extern "C" fn(Handle, *const Pt, usize) -> i32
+                    );
+                    let border = api!(
+                        lib,
+                        FPDFAnnot_SetBorder,
+                        unsafe extern "C" fn(Handle, f32, f32, f32) -> i32
+                    );
+                    let pts = points
+                        .iter()
+                        .copied()
+                        .map(point)
+                        .collect::<ResultOf<Vec<_>>>()?;
+                    for &[x, y] in &pts {
+                        include([x - 2., y - 2.]);
+                        include([x + 2., y + 2.]);
+                    }
+                    required(border(h, 0., 0., 2.))?;
+                    if pts.len() < 2 || add(h, pts.as_ptr(), pts.len()) < 0 {
+                        return Err("Ink stroke rejected.");
+                    }
+                }
+                Change::Note(pos, text) => {
+                    let [x, y] = point(*pos)?;
+                    include([x - 10., y - 10.]);
+                    include([x + 10., y + 10.]);
+                    let set = api!(
+                        lib,
+                        FPDFAnnot_SetStringValue,
+                        unsafe extern "C" fn(Handle, *const i8, *const u16) -> i32
+                    );
+                    if text.contains('\0') || text.encode_utf16().count() > 32000 {
+                        return Err("Invalid note text.");
+                    }
+                    let value: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                    required(set(h, c"Contents".as_ptr(), value.as_ptr()))?;
+                }
+                Change::Delete(..) => unreachable!(),
+            }
+            required(set_rect(h, bounds.as_ptr()))
+        }
+    }
+    // Rebuild on an independent handle. A failed operation leaves the original
+    // worker document and the previously displayed annotation history intact.
+    pub(super) fn revise(&mut self, edits: &[Edit]) -> ResultOf<()> {
+        if stamp(&self.path) != self.original || self.original.is_none() {
+            return Err("Source changed on disk. Reopen before editing.");
+        }
+        let mut candidate = self.load_copy(&self.path)?;
+        unsafe {
+            let lib = &self.lib;
+            let permissions = api!(
+                lib,
+                FPDF_GetDocPermissions,
+                unsafe extern "C" fn(Handle) -> u32
+            );
+            if permissions(candidate.0) & 32 == 0 {
+                return Err("This document restricts annotations.");
+            }
+            let signatures = api!(
+                lib,
+                FPDF_GetSignatureCount,
+                unsafe extern "C" fn(Handle) -> i32
+            );
+            if signatures(candidate.0) > 0 {
+                return Err("Editing digitally signed PDFs is unavailable.");
+            }
+        }
+        for edit in edits {
+            self.apply(candidate.0, edit)?;
+        }
+        std::mem::swap(&mut self.doc, &mut candidate.0);
+        self.changed = edits.iter().map(|e| e.page).collect();
+        Ok(())
+    }
+    pub(super) fn save_copy(&mut self, dest: &Path) -> ResultOf<()> {
+        if dest.exists() || dest == self.path {
+            return Err("Choose a new filename. Existing files are never replaced.");
+        }
+        if !dest
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        {
+            return Err("Choose a .pdf filename.");
+        }
+        if self.original.is_none() || stamp(&self.path) != self.original {
+            return Err("Source changed on disk. Copy was not saved.");
+        }
+        // PDFium builds /AP streams on render. Include edits on pages the
+        // reader has scrolled away from before the latest history rebuild.
+        for page in self.changed.clone() {
+            self.render(&Request {
+                path: self.path.clone(),
+                page,
+                rotation: 0,
+                thumbnail: true,
+                bounds: [64, 64],
+            })?;
+        }
+        let tmp = dest.with_file_name(format!(
+            ".rune-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let file =
+            File::create_new(&tmp).map_err(|_| "Cannot create a temporary PDF in that folder.")?;
+        let _cleanup = Temporary(tmp.clone());
+        let mut sink = Sink {
+            version: 1,
+            write: block,
+            file,
+        };
+        unsafe {
+            let lib = &self.lib;
+            let save = api!(
+                lib,
+                FPDF_SaveAsCopy,
+                unsafe extern "C" fn(Handle, *mut Sink, u32) -> i32
+            );
+            let count = api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32);
+            let signed = api!(
+                lib,
+                FPDF_GetSignatureCount,
+                unsafe extern "C" fn(Handle) -> i32
+            );
+            if signed(self.doc) > 0 {
+                return Err("Saving digitally signed PDFs is unavailable.");
+            }
+            if save(self.doc, &mut sink, 2) == 0 {
+                return Err("PDFium could not write the copy.");
+            }
+            sink.file
+                .sync_all()
+                .map_err(|_| "Could not finish writing the PDF.")?;
+            drop(sink);
+            let verify = self.load_copy(&tmp)?;
+            if count(verify.0) != count(self.doc) {
+                return Err("Page count verification failed.");
+            }
+            for &n in &self.changed {
+                let a = self.page_handle(self.doc, n)?;
+                let b = self.page_handle(verify.0, n)?;
+                let expected = self.marks(a.0, 0)?;
+                let actual = self.marks(b.0, 0)?;
+                if expected.len() != actual.len()
+                    || expected.iter().zip(actual).any(|(x, y)| {
+                        x.kind != y.kind
+                            || x.contents != y.contents
+                            || x.bounds
+                                .iter()
+                                .zip(y.bounds)
+                                .any(|(a, b)| (a - b).abs() > 0.0001)
+                    })
+                {
+                    return Err("The copy failed annotation verification.");
+                }
+            }
+        }
+        // MoveFileW never replaces an existing destination, even if another
+        // window created it between the initial check and publication.
+        use std::os::windows::ffi::OsStrExt;
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        if unsafe {
+            windows_sys::Win32::Storage::FileSystem::MoveFileW(
+                wide(&tmp).as_ptr(),
+                wide(dest).as_ptr(),
+            )
+        } == 0
+        {
+            return Err("Save failed. Choose an unused filename in a writable folder.");
+        }
+        Ok(())
+    }
+}
+pub(super) fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = path.metadata().ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+struct Temporary(PathBuf);
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+#[repr(C)]
+struct Sink {
+    version: i32,
+    write: unsafe extern "C" fn(*mut Sink, *const u8, u32) -> i32,
+    file: File,
+}
+// FPDF_FILEWRITE is the prefix of Sink. PDFium calls this synchronously
+// with a borrowed buffer which is valid only during the callback.
+unsafe extern "C" fn block(sink: *mut Sink, data: *const u8, size: u32) -> i32 {
+    if size == 0 {
+        return 1;
+    }
+    if data.is_null() || sink.is_null() {
+        return 0;
+    }
+    unsafe {
+        (*sink)
+            .file
+            .write_all(std::slice::from_raw_parts(data, size as usize))
+            .is_ok() as i32
+    }
+}
+
+#[cfg(test)]
+pub(super) fn round_trip(pdf: &mut Pdf) {
+    let source = pdf.path.clone();
+    let original = std::fs::read(&source).unwrap();
+    let copy = PathBuf::from(format!(
+        "target/annotation-roundtrip-{}-{}.pdf",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut req = Request {
+        path: source.clone(),
+        page: 0,
+        bounds: [480, 680],
+        rotation: 0,
+        thumbnail: false,
+    };
+    let clean = pdf.render(&req).unwrap();
+    let mut changes = vec![];
+    for (i, k) in [Kind::Highlight, Kind::Underline, Kind::Strike]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 0.4 + i as f32 * 0.06;
+        changes.push(Edit {
+            page: 0,
+            rotation: 0,
+            change: Change::Markup(k, vec![[0.1, y, 0.5, y + 0.03]]),
+        });
+    }
+    changes.push(Edit {
+        page: 0,
+        rotation: 1,
+        change: Change::Ink(vec![[0.37, 0.1], [0.33, 0.2], [0.37, 0.5]]),
+    });
+    changes.push(Edit {
+        page: 0,
+        rotation: 2,
+        change: Change::Note([0.3, 0.4], "Review — Å".into()),
+    });
+    pdf.revise(&changes).unwrap();
+    assert!(pdf.save_copy(&source).is_err());
+    pdf.save_copy(&copy).unwrap();
+    assert!(pdf.save_copy(&copy).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    req.path = copy.clone();
+    let reopened = pdf.render(&req).unwrap();
+    assert_eq!(reopened.marks.len(), 5);
+    assert_eq!(reopened.marks[4].contents, "Review — Å");
+    for mark in &reopened.marks {
+        let [l, t, r, b] = mark.bounds;
+        let pixels = (0..680)
+            .flat_map(|y| (0..480).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let i = (y * 480 + x) * 4;
+                (l..=r).contains(&(x as f32 / 480.))
+                    && (t..=b).contains(&(y as f32 / 680.))
+                    && clean.rgba[i..i + 3] != reopened.rgba[i..i + 3]
+            })
+            .count();
+        assert!(pixels > 10, "Invisible {mark:?}");
+    }
+    assert!((reopened.marks[4].bounds[0] - 0.679).abs() < 0.01);
+    pdf.revise(&[Edit {
+        page: 0,
+        rotation: 0,
+        change: Change::Delete(4, Kind::Note),
+    }])
+    .unwrap();
+    assert_eq!(pdf.render(&req).unwrap().marks.len(), 4);
+    pdf.revise(&[]).unwrap();
+    assert_eq!(pdf.render(&req).unwrap().marks.len(), 5);
+    pdf.open(&source).unwrap();
+    assert!(
+        pdf.render(&Request {
+            path: source,
+            ..req
+        })
+        .unwrap()
+        .marks
+        .is_empty()
+    );
+}

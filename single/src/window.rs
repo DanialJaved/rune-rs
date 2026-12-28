@@ -124,3 +124,31 @@ pub fn choose(owner: Option<HWND>) -> Option<PathBuf> {
     }
     Some(OsString::from_wide(&buf[..buf.iter().position(|v| *v == 0)?]).into())
 }
+
+pub fn save_as(owner: Option<HWND>, source: &std::path::Path) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 32768];
+    let suggested = format!("{} - annotated.pdf", source.file_stem()?.to_string_lossy());
+    for (to, ch) in buf.iter_mut().take(32767).zip(suggested.encode_utf16()) {
+        *to = ch
+    }
+    let filter: Vec<u16> = "PDF documents\0*.pdf\0\0".encode_utf16().collect();
+    let ext: Vec<u16> = "pdf\0".encode_utf16().collect();
+    let title: Vec<u16> = "Save a new PDF copy (unused filename required)\0"
+        .encode_utf16()
+        .collect();
+    let mut options = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner.unwrap_or_default(),
+        lpstrFilter: filter.as_ptr(),
+        lpstrTitle: title.as_ptr(),
+        lpstrDefExt: ext.as_ptr(),
+        lpstrFile: buf.as_mut_ptr(),
+        nMaxFile: buf.len() as u32,
+        Flags: OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_NOREADONLYRETURN,
+        ..Default::default()
+    };
+    if unsafe { GetSaveFileNameW(&mut options) } == 0 {
+        return None;
+    }
+    Some(OsString::from_wide(&buf[..buf.iter().position(|v| *v == 0)?]).into())
+}

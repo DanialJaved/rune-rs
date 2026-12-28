@@ -6,6 +6,19 @@ impl Shell {
         };
         match reply {
             Err(e) => self.error = Some(e),
+            Ok(Output::Revised(result)) => {
+                if result.is_ok() {
+                    self.pages.clear();
+                    self.side.thumbs.clear();
+                    self.find.selection = None;
+                }
+                self.editor.revised(result);
+                ctx.request_repaint();
+            }
+            Ok(Output::Saved(path, result)) => {
+                self.editor.saved(path, result);
+                ctx.request_repaint();
+            }
             Ok(Output::Opened(info)) => {
                 self.sizes = info.sizes;
                 self.count = self.sizes.len() as i32;
@@ -32,6 +45,7 @@ impl Shell {
                                 ColorImage::from_rgba_unmultiplied(r.size, &r.rgba),
                                 TextureOptions::NEAREST,
                             ),
+                            marks: r.marks,
                             letters: r.letters,
                         }),
                     );
@@ -89,7 +103,10 @@ impl Shell {
         let mut view = canvas.shrink(16.);
         view.max.y -= 44.;
         action = self.controls(ui, t, canvas).or(action);
-        let reading = !Popup::is_any_open(&ctx) && self.dialog.is_none() && self.notice.is_none();
+        let reading = !self.editor.blocked()
+            && !Popup::is_any_open(&ctx)
+            && self.dialog.is_none()
+            && self.notice.is_none();
         let keyboard = reading && !(self.find.mode.is_some() && ctx.egui_wants_keyboard_input());
         let wheel = if reading
             && ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| canvas.contains(p)))
@@ -140,6 +157,7 @@ impl Shell {
         }
         if before.2 != self.rotation {
             self.side.thumbs.clear();
+            self.editor.clear_position();
         }
         if let Some(hit) = self.find.target {
             self.page = hit.page
@@ -182,37 +200,46 @@ impl Shell {
             }
         }
         let hand = ui.interact(view, ui.scope_id().with("hand"), Sense::click_and_drag());
-        let mut drag = hand.drag_delta();
-        if hand.clicked() {
-            self.find.selection = None;
-        }
-        if hand.drag_started() {
-            self.find.selection = None;
-            if let Some(pt) = ctx.input(|i| i.pointer.press_origin()) {
-                for (&n, sheet) in &self.pages {
-                    let Some(sheet) = sheet else { continue };
-                    let r = self.layout.pages[n as usize].rect(view, self.scroll, self.pan, dpi);
-                    if r.contains(pt)
-                        && let Some((i, d)) = find::nearest(&sheet.letters, r, pt)
-                        && (d <= 5. || self.find.select_mode)
-                    {
-                        self.find.selection = Some((n, i, i));
-                        break;
+        let captured = self.annotation_input(&ctx, &hand, view, dpi);
+        let mut drag = if captured || self.editor.tool != editor::Tool::Read {
+            Vec2::ZERO
+        } else {
+            hand.drag_delta()
+        };
+        if !captured {
+            if hand.clicked() {
+                self.find.selection = None;
+            }
+            if hand.drag_started() {
+                self.find.selection = None;
+                if let Some(pt) = ctx.input(|i| i.pointer.press_origin()) {
+                    for (&n, sheet) in &self.pages {
+                        let Some(sheet) = sheet else { continue };
+                        let r =
+                            self.layout.pages[n as usize].rect(view, self.scroll, self.pan, dpi);
+                        if r.contains(pt)
+                            && let Some((i, d)) = find::nearest(&sheet.letters, r, pt)
+                            && (d <= 5. || self.find.select_mode)
+                        {
+                            self.find.selection = Some((n, i, i));
+                            break;
+                        }
                     }
                 }
             }
-        }
-        if hand.dragged()
-            && let Some((n, _, end)) = &mut self.find.selection
-        {
-            drag = Vec2::ZERO;
-            let r = self.layout.pages[*n as usize].rect(view, self.scroll, self.pan, dpi);
-            if let Some(Some(sheet)) = self.pages.get(n)
-                && let Some(pt) = hand.interact_pointer_pos()
-                && let Some((i, _)) = find::nearest(&sheet.letters, r, pt)
+            if hand.dragged()
+                && let Some((n, _, end)) = &mut self.find.selection
             {
-                *end = i;
+                drag = Vec2::ZERO;
+                let r = self.layout.pages[*n as usize].rect(view, self.scroll, self.pan, dpi);
+                if let Some(Some(sheet)) = self.pages.get(n)
+                    && let Some(pt) = hand.interact_pointer_pos()
+                    && let Some((i, _)) = find::nearest(&sheet.letters, r, pt)
+                {
+                    *end = i;
+                }
             }
+            self.finish_markup(&hand);
         }
         if keyboard
             && ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Copy)))
@@ -286,6 +313,7 @@ impl Shell {
                         Color32::WHITE,
                     );
                     self.find.mark(&p, page, &sheet.letters, r);
+                    self.draw_edits(&p, page, r);
                     if let Some(pt) = hand.hover_pos()
                         && r.contains(pt)
                         && find::nearest(&sheet.letters, r, pt).is_some_and(|(_, d)| d <= 5.)
@@ -307,7 +335,13 @@ impl Shell {
                 }
             }
         }
-        hand.on_hover_cursor(cursor);
+        hand.on_hover_cursor(match self.editor.tool {
+            editor::Tool::Read => cursor,
+            editor::Tool::Inspect => CursorIcon::PointingHand,
+            editor::Tool::Draw(document::Kind::Ink | document::Kind::Note) => CursorIcon::Crosshair,
+            _ => CursorIcon::Text,
+        });
+        self.editor.schedule(&mut self.reader);
         if self.reader.idle() {
             if let Some(n) = missing {
                 self.reader.request(Job::Render(self.request(n)));

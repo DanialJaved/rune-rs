@@ -16,6 +16,7 @@ pub struct Request {
 }
 
 pub struct Raster {
+    pub marks: Vec<Mark>,
     pub letters: Vec<Letter>,
     pub size: [usize; 2],
     pub rgba: Vec<u8>,
@@ -42,11 +43,15 @@ pub struct Hit {
     pub end: usize,
 }
 pub enum Job {
+    Revise(Vec<Edit>),
+    Save(PathBuf),
     Open(PathBuf),
     Render(Request),
     Find { query: String, start: i32, end: i32 },
 }
 pub enum Output {
+    Revised(Result<(), &'static str>),
+    Saved(PathBuf, Result<(), &'static str>),
     Opened(Info),
     Painted(Request, Result<Raster, &'static str>),
     Found {
@@ -104,6 +109,8 @@ impl Reader {
 }
 type Handle = *mut c_void;
 struct Pdf {
+    original: Option<(u64, std::time::SystemTime)>,
+    changed: std::collections::BTreeSet<i32>,
     lib: Library,
     path: PathBuf,
     doc: Handle,
@@ -116,6 +123,8 @@ macro_rules! api {
             .map_err(|_| "Incompatible PDFium DLL")?
     };
 }
+mod annotations;
+pub use annotations::{Change, Edit, Kind, Mark};
 impl Pdf {
     fn new() -> Result<Self, &'static str> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -128,6 +137,8 @@ impl Pdf {
             let init = api!(lib, FPDF_InitLibrary, unsafe extern "C" fn());
             init();
             Ok(Self {
+                original: None,
+                changed: Default::default(),
                 lib,
                 path: PathBuf::new(),
                 doc: std::ptr::null_mut(),
@@ -137,6 +148,11 @@ impl Pdf {
 
     fn run(&mut self, job: Job) -> Reply {
         match job {
+            Job::Revise(edits) => Ok(Output::Revised(self.revise(&edits))),
+            Job::Save(path) => {
+                let r = self.save_copy(&path);
+                Ok(Output::Saved(path, r))
+            }
             Job::Open(path) => self.open(&path).map(Output::Opened),
             Job::Render(req) => {
                 let r = self.render(&req);
@@ -192,6 +208,8 @@ impl Pdf {
             }
             self.doc = doc;
             self.path = path.into();
+            self.original = annotations::stamp(path);
+            self.changed.clear();
             let n = count(doc);
             if n <= 0 {
                 return Err("No pages in this PDF");
@@ -452,8 +470,14 @@ impl Pdf {
             } else {
                 self.letters(p, Some(req.rotation)).unwrap_or_default()
             };
+            let marks = if req.thumbnail {
+                vec![]
+            } else {
+                self.marks(p, req.rotation).unwrap_or_default()
+            };
             release(p);
             Ok(Raster {
+                marks,
                 letters,
                 size: [w as usize, h as usize],
                 rgba,
@@ -491,6 +515,7 @@ fn corpus() {
         info.sizes,
         [[480., 680.], [760., 380.], [500., 500.], [480., 680.]]
     );
+    annotations::round_trip(&mut pdf);
     assert_eq!(info.chapters.len(), 4);
     assert_eq!(info.chapters[1].title, "Salt marshes");
     assert_eq!(info.chapters[1].page, Some(1));

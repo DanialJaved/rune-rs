@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 use document::{Job, Letter, Output};
 use rune_single::document;
+mod editor;
 mod find;
 mod layout;
 mod reading;
 struct Sheet {
+    marks: Vec<document::Mark>,
     texture: TextureHandle,
     letters: Vec<Letter>,
 }
@@ -20,6 +22,17 @@ use std::path::PathBuf;
 use window::{BUTTON, HEIGHT};
 
 fn main() -> eframe::Result {
+    // Opt-in regression check for the local debug build. Never open user
+    // arguments or native dialogs during a fixture-only run.
+    #[cfg(debug_assertions)]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--check-reader")])
+    {
+        std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("Reader workspace");
+        checks::reading_flow();
+        return Ok(());
+    }
     let opts = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_inner_size([1024., 760.])
@@ -41,6 +54,7 @@ fn main() -> eframe::Result {
     )
 }
 struct Shell {
+    editor: editor::Editor,
     owner: Option<windows_sys::Win32::Foundation::HWND>,
     reader: Reader,
     path: Option<PathBuf>,
@@ -142,12 +156,13 @@ fn new_window(path: Option<&PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, debug_assertions))]
 mod checks;
 impl Shell {
     fn new(ctx: Context, owner: Option<windows_sys::Win32::Foundation::HWND>) -> Self {
         Self {
             owner,
+            editor: Default::default(),
             reader: Reader::start(move || ctx.request_repaint()),
             path: None,
             page: 0,
@@ -297,6 +312,10 @@ impl Shell {
                             ("New window", "Ctrl+N"),
                             ("Close window", "Ctrl+W"),
                             ("Sidebar", "F9"),
+                            ("Save new PDF copy", "Ctrl+Shift+S"),
+                            ("Highlight / underline", "Ctrl+H / Ctrl+U"),
+                            ("Pen / note", "Ctrl+E / Ctrl+6"),
+                            ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
                             ("Find / next match", "Ctrl+F / F3"),
                             ("Go to page", "Ctrl+G"),
                             ("Select text / copy", "Drag over text / Ctrl+C"),
@@ -363,6 +382,7 @@ impl eframe::App for Shell {
             loaded,
             !self.side.hidden,
             self.side.bookmarks.contains(&self.page),
+            &self.editor,
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
@@ -385,11 +405,14 @@ impl eframe::App for Shell {
                         hover
                     },
                 ) {
-                    ctx.send_viewport_cmd(match i {
-                        0 => ViewportCommand::Close,
-                        1 => ViewportCommand::Maximized(!max),
-                        _ => ViewportCommand::Minimized(true),
-                    });
+                    if i == 0 {
+                        action = Some(Action::Close);
+                    } else {
+                        ctx.send_viewport_cmd(match i {
+                            1 => ViewportCommand::Maximized(!max),
+                            _ => ViewportCommand::Minimized(true),
+                        });
+                    }
                 }
                 let s = Stroke::new(1., fg);
                 let line = |x, y| p.line_segment([c - vec2(x, y), c + vec2(x, y)], s);
@@ -434,7 +457,7 @@ impl eframe::App for Shell {
         label(
             &p.with_clip_rect(title_rect),
             pos2(center, 17.),
-            name,
+            &self.editor.title(name),
             13.,
             muted,
         );
@@ -487,8 +510,11 @@ impl eframe::App for Shell {
             self.open_paths(paths);
             ctx.request_repaint();
         }
+        self.editor.close(&ctx, action == Some(Action::Close));
+        if self.editor.blocked() {
+            action = None;
+        }
         match action {
-            Some(Action::Close) => ctx.send_viewport_cmd(ViewportCommand::Close),
             Some(Action::New) => {
                 if let Err(e) = new_window(None) {
                     self.notice = Some(e.to_string())
@@ -507,6 +533,7 @@ impl eframe::App for Shell {
             _ => {}
         }
         self.dialogs(&ctx);
+        self.editor.dialog(&ctx);
         if !loaded {
             return;
         }
@@ -522,6 +549,8 @@ impl eframe::App for Shell {
             label(&p, canvas.center(), "Opening document…", 14., muted);
             return;
         }
+        self.tool_actions(&ctx, action);
         self.reading(ui, t, canvas, action);
+        self.inspector(&ctx);
     }
 }
