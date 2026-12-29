@@ -19,6 +19,7 @@ struct Sheet {
 }
 mod menus;
 mod sidebar;
+mod signature;
 mod state;
 use layout::{Fit, Spread};
 use menus::Action;
@@ -742,7 +743,8 @@ impl eframe::App for Shell {
         }
         let settings_open = self.draft.is_some();
         self.dialogs(&ctx);
-        self.editor.dialog(&ctx);
+        self.editor
+            .dialog(&ctx, self.owner, self.state_root.as_deref());
         self.export_dialog(&ctx);
         if !loaded {
             return;

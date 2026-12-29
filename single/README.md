@@ -54,6 +54,8 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Choose Highlight (Ctrl+H), Underline (Ctrl+U) or Strikeout, then drag over text on one page. Choosing a markup tool with text already selected applies it immediately.
 - Tools → Annotation styles saves separate colour and opacity choices for Pen, Highlight, Underline and Strikeout. Pen width ranges from 1 to 12 PDF points. Changes apply to new marks. Reset tool restores one default. Notes keep their fixed colour.
 - Choose Pen (Ctrl+E) and draw. Each stroke is a separate PDF ink annotation.
+- Tools → Signature lets you draw, type with an installed Windows handwriting font or import a PNG. Remove white background works best with dark ink on white. Choose Place on page and click a page. A visual signature behaves like an editable picture and provides no certificate or identity verification.
+- Save a reusable PNG on this device is optional. It writes an unencrypted image to `%LOCALAPPDATA%\RuneRS\signatures` when you choose Place on page, even if you cancel placement later. Under Saved, use Previous or Next to browse and confirm Remove to delete a stored image. This leaves placed marks and exported copies intact.
 - Choose Insert PNG picture, select a PNG and click to place it. Click the picture to select it, drag to move it or drag the blue dot horizontally to resize it proportionally in an upright view. Rune RS pictures remain editable on reopening. PNGs are limited to 8,192 pixels per side and 16 megapixels.
 - Choose Text box (Ctrl+7), click the page, type and press Ctrl+Enter. Use printable ASCII and line breaks. Choose Helvetica, Times or Courier, size, bold, italic, colour and alignment. Rune remembers these preferences for new boxes. Width is in PDF points and zero keeps hard line breaks only. Long words stay intact. Text follows the PDF axes.
 - Use Select annotation on a Rune RS text box to edit it. Drag the selected text to move it or drag the blue dot to change wrapping width. Changes rebuild the stamp at the front of the stack. Other applications' stamps are left alone.
@@ -62,7 +64,7 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Choose Select annotation and click a mark to inspect it. For an unlocked sticky note, choose Edit note, change the text and press Ctrl+Enter or Apply changes. Esc cancels. Notes longer than 8,000 characters cannot be edited. Delete removes a supported, unlocked mark. Ctrl+Z undoes an edit and Ctrl+Y redoes it. History is local to that window.
 - File → Save as (Ctrl+Shift+S or Ctrl+S) writes a new PDF. Choose an unused filename. The source remains open. To continue from the saved copy, open it in a separate window.
 
-PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Save As compares text stamp style too. Signatures remain disabled.
+PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Save As compares text stamp style too. Certificate signing is unavailable.
 
 ## Development
 
@@ -86,7 +88,7 @@ if ($LASTEXITCODE) { throw "Offscreen reader check failed" }
 
 ## Handoff after M04
 
-M02 passed live Windows Open, Save As, minimize, maximize, restore and close checks. M03 passed live reading mode checks. M04 uses the offscreen executable check for export options, cancellation, rotated PNGs with and without ink, night mode, overwrite refusal and unsaved state. It supplies paths directly. The PNG picker still needs a live check. Keep any live tests on the secondary monitor. Print and signatures remain disabled.
+M02 passed live Windows Open, Save As, minimize, maximize, restore and close checks. M03 passed live reading mode checks. M04 uses the offscreen executable check for export options, cancellation, rotated PNGs with and without ink, night mode, overwrite refusal and unsaved state. It supplies paths directly. The PNG picker still needs a live check. Keep any live tests on the secondary monitor. Print remains disabled.
 
 ## Local milestones
 

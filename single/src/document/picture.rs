@@ -16,6 +16,9 @@ fn dimensions(w: u32, h: u32) -> ResultOf<()> {
 }
 impl Picture {
     pub fn open(path: &Path) -> ResultOf<Self> {
+        Self::from_rgba(Self::decode(path)?)
+    }
+    pub fn decode(path: &Path) -> ResultOf<image::RgbaImage> {
         let file = std::fs::File::open(path).map_err(|_| "Cannot open picture.")?;
         let mut reader =
             image::ImageReader::with_format(BufReader::new(file), image::ImageFormat::Png);
@@ -26,12 +29,16 @@ impl Picture {
         let decoder = reader.into_decoder().map_err(|_| "Cannot read PNG.")?;
         let (w, h) = decoder.dimensions();
         dimensions(w, h)?;
-        let mut pixels = image::DynamicImage::from_decoder(decoder)
+        let pixels = image::DynamicImage::from_decoder(decoder)
             .map_err(|_| "Cannot decode PNG.")?
             .into_rgba8();
         if pixels.pixels().all(|p| p[3] == 0) {
             return Err("Picture is fully transparent.");
         }
+        Ok(pixels)
+    }
+    pub fn from_rgba(mut pixels: image::RgbaImage) -> ResultOf<Self> {
+        dimensions(pixels.width(), pixels.height())?;
         for p in pixels.pixels_mut() {
             p.0.swap(0, 2);
         }

@@ -45,6 +45,7 @@ pub enum Action {
     Styles,
     Settings,
     About,
+    Signature,
     Pending,
 }
 use Action::*;
@@ -362,7 +363,14 @@ pub fn show(
                 ToolMode(Tool::Draw(Kind::Picture)),
                 loaded && !editor.busy(),
             );
-            item(ui, &mut action, "Signature…", "", Pending, false);
+            item(
+                ui,
+                &mut action,
+                "Signature…",
+                "",
+                Signature,
+                loaded && !editor.busy(),
+            );
             ui.separator();
             item(
                 ui,

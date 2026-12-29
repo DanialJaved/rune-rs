@@ -938,6 +938,56 @@ impl TestReader {
         assert_eq!(text(self), picture);
         self.press(Key::Z, Modifiers::CTRL);
         self.press(Key::Escape, Modifiers::NONE);
+        let root = PathBuf::from(format!(
+            "target/sign-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let old = self.app.state_root.replace(root.clone());
+        self.press(Key::K, Modifiers::CTRL);
+        self.step(vec![Event::Text("signature".into())]);
+        self.press(Key::Enter, Modifiers::NONE);
+        assert!(self.app.editor.blocked());
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        let a = pos2(370., 415.);
+        self.step(vec![Event::PointerMoved(a), mouse(a, true)]);
+        for i in 0..110 {
+            self.step(vec![Event::PointerMoved(pos2(
+                a.x + i as f32 * 2.5,
+                a.y - (i as f32 / 7.).sin() * 25.,
+            ))]);
+        }
+        self.step(vec![mouse(pos2(645., 415.), false)]);
+        self.capture("m23-pad");
+        assert!(!root.join("signatures").exists());
+        self.click(pos2(327., 474.));
+        self.click(pos2(364., 498.));
+        assert_eq!(self.app.editor.tool, editor::Tool::Draw(Kind::Picture));
+        assert_eq!(
+            std::fs::read_dir(root.join("signatures")).unwrap().count(),
+            1
+        );
+        self.click(point);
+        assert_eq!(text(self).kind, Kind::Picture);
+        self.capture("m23-placed");
+        self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::K, Modifiers::CTRL);
+        self.step(vec![Event::Text("signature".into())]);
+        self.press(Key::Enter, Modifiers::NONE);
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        self.click(pos2(500., 306.));
+        self.settle();
+        self.capture("m23-saved");
+        self.press(Key::Escape, Modifiers::NONE);
+        self.press(Key::Escape, Modifiers::NONE);
+        self.app.state_root = old;
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         if cfg!(test) {
             command.args(["--exact", "checks::reading_flow", "--nocapture"]);

@@ -94,6 +94,7 @@ impl Shell {
                         "",
                         ToolMode(Tool::Draw(Kind::Picture)),
                     ),
+                    ("Signature", "", Signature),
                     ("Text box", "Ctrl+7", ToolMode(Tool::Draw(Kind::Text))),
                     ("Sticky note", "Ctrl+6", ToolMode(Tool::Draw(Kind::Note))),
                 ]);

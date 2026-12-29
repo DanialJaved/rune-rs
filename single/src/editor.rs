@@ -54,6 +54,7 @@ pub struct Editor {
     export: Option<document::Export>,
     export_size: Option<u32>,
     running: bool,
+    signature: Option<signature::Pad>,
     picture: Option<document::Picture>,
     drag: Option<StampDrag>,
     selected: Option<(i32, Mark)>,
@@ -97,6 +98,7 @@ impl Editor {
     }
     pub fn blocked(&self) -> bool {
         self.draft.is_some()
+            || self.signature.is_some()
             || self.confirm
             || self.message.is_some()
             || self.export_size.is_some()
@@ -216,7 +218,12 @@ impl Editor {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
-    pub fn dialog(&mut self, ctx: &Context) {
+    pub fn dialog(
+        &mut self,
+        ctx: &Context,
+        owner: Option<windows_sys::Win32::Foundation::HWND>,
+        root: Option<&std::path::Path>,
+    ) {
         if self.confirm {
             Modal::new(Id::unique("discard")).show(ctx, |ui| {
                 ui.heading("Discard unsaved annotations?");
@@ -265,6 +272,17 @@ impl Editor {
                     self.message = None;
                 }
             });
+        } else if let Some(pad) = &mut self.signature {
+            match pad.show(ctx, owner, root) {
+                signature::Outcome::Cancel => self.signature = None,
+                signature::Outcome::Place(pic) => {
+                    self.signature = None;
+                    self.picture = Some(pic);
+                    self.tool = Tool::Draw(Kind::Picture);
+                    self.clear_position();
+                }
+                signature::Outcome::Wait => {}
+            }
         } else if let Some(draft) = &mut self.draft {
             let submit = ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
             let (mut ok, mut cancel) = (false, false);
@@ -520,6 +538,11 @@ impl Shell {
             action
         };
         match action {
+            Some(Action::Signature) => {
+                self.find.selection = None;
+                self.find.select_mode = false;
+                self.editor.signature = Some(Default::default());
+            }
             Some(Action::ToolMode(Tool::Draw(Kind::Picture))) => {
                 if let Some(path) = window::choose_picture(self.owner) {
                     self.find.selection = None;
