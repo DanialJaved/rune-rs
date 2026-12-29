@@ -15,6 +15,21 @@ pub const MENU_END: f32 = 268.;
 pub const HEIGHT: f32 = 34.;
 pub const BUTTON: f32 = 46.;
 
+pub fn open_web(url: &str) -> bool {
+    let wide: Vec<_> = url.encode_utf16().chain([0]).collect();
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::core::w!("open"),
+            wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        ) as isize
+            > 32
+    }
+}
+
 pub fn attach(window: &impl HasWindowHandle) -> Option<HWND> {
     let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else {
         return None;

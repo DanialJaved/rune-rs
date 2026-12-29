@@ -108,6 +108,7 @@ impl Shell {
                     self.pages.insert(
                         req.page,
                         result.ok().map(|r| Sheet {
+                            links: r.links,
                             texture: ctx.load_texture(
                                 "page",
                                 display_image(r.size, r.rgba, self.night),
@@ -154,6 +155,10 @@ impl Shell {
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let dpi = ctx.pixels_per_point();
         let old = self.page;
+        if let Some(page) = self.link_page.take() {
+            self.page = page;
+            self.find.target = None;
+        }
         if action == Some(Action::Night) {
             self.night = !self.night;
             self.pages.clear();
@@ -506,6 +511,31 @@ impl Shell {
                         && find::nearest(&sheet.letters, r, pt).is_some_and(|(_, d)| d <= 5.)
                     {
                         cursor = CursorIcon::Text;
+                    }
+                    if reading
+                        && !self.find.select_mode
+                        && self.editor.tool == editor::Tool::Read
+                        && let Some(pt) = hand.hover_pos().or_else(|| hand.interact_pointer_pos())
+                        && r.contains(pt)
+                        && let Some(link) = sheet.links.iter().find(|link| {
+                            let [a, b, c, d] = link.bounds;
+                            Rect::from_min_max(
+                                r.min + vec2(a, b) * r.size(),
+                                r.min + vec2(c, d) * r.size(),
+                            )
+                            .contains(pt)
+                        })
+                    {
+                        cursor = CursorIcon::PointingHand;
+                        if hand.clicked() {
+                            match &link.target {
+                                document::Destination::Page(n) => self.link_page = Some(*n),
+                                document::Destination::Web(url) => {
+                                    self.editor.web = Some(url.clone())
+                                }
+                            }
+                            ctx.request_repaint();
+                        }
                     }
                 }
                 fail => {

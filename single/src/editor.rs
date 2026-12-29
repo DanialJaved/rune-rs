@@ -51,6 +51,7 @@ pub struct Editor {
     confirm: bool,
     discard: bool,
     message: Option<String>,
+    pub web: Option<String>,
 }
 impl Editor {
     pub fn clear_position(&mut self) {
@@ -73,7 +74,11 @@ impl Editor {
         self.history.edits != self.saved || self.pending.is_some() || self.draft.is_some()
     }
     pub fn blocked(&self) -> bool {
-        self.draft.is_some() || self.confirm || self.message.is_some() || self.export_size.is_some()
+        self.draft.is_some()
+            || self.confirm
+            || self.message.is_some()
+            || self.export_size.is_some()
+            || self.web.is_some()
     }
     pub fn queue_save(&mut self, path: PathBuf) {
         if !self.busy() {
@@ -203,6 +208,30 @@ impl Editor {
                     }
                 });
             });
+        } else if let Some(url) = self.web.as_ref() {
+            let mut open = false;
+            let mut cancel = false;
+            Modal::new(Id::unique("web link")).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 60.).min(440.));
+                ui.heading("Open in your browser?");
+                ui.label("This address comes from the PDF.");
+                ScrollArea::vertical()
+                    .max_height(ctx.content_rect().height() * 0.4)
+                    .show(ui, |ui| {
+                        ui.add(Label::new(url.as_str()).wrap().selectable(true));
+                    });
+                ui.horizontal(|ui| {
+                    cancel =
+                        ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+                    open = ui.button("Open website").clicked();
+                });
+            });
+            if open || cancel {
+                if open && !cancel && !window::open_web(url) {
+                    self.message = Some("Windows could not open this address.".into());
+                }
+                self.web = None;
+            }
         } else if let Some(message) = self.message.clone() {
             Modal::new(Id::unique("save status")).show(ctx, |ui| {
                 ui.set_max_width(360.);

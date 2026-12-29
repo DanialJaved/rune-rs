@@ -10,7 +10,7 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M05 navigation: jump history, screen and ten-page keys, select current page text, shortcut help.
 - [x] M06 F11, presentation, keyboard/click controls and neighbouring slide prefetch. Native fullscreen, touch and keep-awake still need device checks.
 - [x] M07 case matching and a scrolling results list with clickable excerpts.
-- [ ] Internal and confirmed web links.
+- [x] M09 embedded page and confirmed HTTP(S) links. Only ASCII addresses are supported.
 - [x] M08 properties, bounded font inventory and reported signature metadata.
 - [ ] Signature coverage, password prompts and permission handling.
 - [ ] Facing layouts, actual size, automatic and preset zoom, cursor anchoring, tile sharpness, prefetch and large-document latency.
@@ -22,4 +22,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M08 adds properties. Next implement links. See README for build, test and private sync instructions. Native PNG picker, signed PDFs and physical trackpad still need live checks.
+M09 adds links. Next implement zoom presets, actual size and anchor preservation. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.

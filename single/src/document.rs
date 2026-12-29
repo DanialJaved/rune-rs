@@ -16,6 +16,7 @@ pub struct Request {
 }
 
 pub struct Raster {
+    pub links: Vec<Link>,
     pub marks: Vec<Mark>,
     pub letters: Vec<Letter>,
     pub size: [usize; 2],
@@ -138,9 +139,11 @@ macro_rules! api {
 }
 mod annotations;
 mod export;
+mod links;
 mod properties;
 pub use annotations::{Change, Edit, Kind, Mark};
 pub use export::Export;
+pub use links::{Destination, Link};
 pub use properties::Properties;
 impl Pdf {
     fn new() -> Result<Self, &'static str> {
@@ -494,6 +497,11 @@ impl Pdf {
             }
             render(b, p, 0, 0, w, h, req.rotation, 0x11); // annotations + reverse byte order
             destroy(b);
+            let links = if req.thumbnail {
+                Vec::new()
+            } else {
+                self.links(p, req.rotation, count).unwrap_or_default()
+            };
             let letters = if req.thumbnail {
                 vec![]
             } else {
@@ -506,6 +514,7 @@ impl Pdf {
             };
             release(p);
             Ok(Raster {
+                links,
                 marks,
                 letters,
                 size: [w as usize, h as usize],

@@ -505,6 +505,35 @@ pub(super) fn reading_flow() {
     r.settle();
     assert_eq!(r.app.find.next, 1);
     assert!(!r.app.find.has_text && !r.app.find.skipped && r.app.find.results.is_empty());
+    r.app.path = Some("../tests/corpus/linked.pdf".into());
+    r.app.count = 0;
+    r.app.pages.clear();
+    r.app.layout = Default::default();
+    r.app.side = Default::default();
+    r.app.find = Default::default();
+    r.settle();
+    for rotation in 0..4 {
+        let link_point = |r: &TestReader, idx: usize| {
+            let page = r.app.layout.pages[0].rect(
+                Rect::from_min_max(pos2(229., 51.), pos2(1008., 700.)),
+                r.app.scroll,
+                r.app.pan,
+                1.,
+            );
+            let [x, y, a, b] = r.app.pages[&0].as_ref().unwrap().links[idx].bounds;
+            page.min + vec2(x + a, y + b) * 0.5 * page.size()
+        };
+        assert_eq!(r.app.rotation, rotation);
+        r.click(link_point(&r, 0));
+        assert_eq!(r.app.page, 2);
+        r.press(Key::ArrowLeft, Modifiers::ALT);
+        assert_eq!(r.app.page, 0);
+        r.click(link_point(&r, 1));
+        assert_eq!(r.app.editor.web.as_deref(), Some("https://example.com/"));
+        r.press(Key::Escape, Modifiers::NONE);
+        assert!(r.app.editor.web.is_none());
+        r.press(Key::R, Modifiers::CTRL);
+    }
 }
 
 impl TestReader {

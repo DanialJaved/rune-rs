@@ -8,6 +8,7 @@ mod presentation;
 mod properties;
 mod reading;
 struct Sheet {
+    links: Vec<document::Link>,
     marks: Vec<document::Mark>,
     texture: TextureHandle,
     letters: Vec<Letter>,
@@ -62,6 +63,7 @@ struct Shell {
     path: Option<PathBuf>,
     page: i32,
     history: reading::History,
+    link_page: Option<i32>,
     properties: Option<Result<document::Properties, &'static str>>,
     fullscreen: bool,
     presenting: bool,
@@ -177,6 +179,7 @@ impl Shell {
             path: None,
             page: 0,
             history: Default::default(),
+            link_page: None,
             properties: None,
             fullscreen: false,
             presenting: false,
