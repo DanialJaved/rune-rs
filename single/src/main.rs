@@ -404,6 +404,8 @@ impl Shell {
                                     ("Next / previous (optional)", "n / p"),
                                     ("Close window", "Ctrl+W"),
                                     ("Sidebar", "F9"),
+                                    ("Next / previous page field", "F6 / Shift+F6"),
+                                    ("Activate field / apply", "Enter / Ctrl+Enter"),
                                     ("Save new PDF copy", "Ctrl+Shift+S"),
                                     ("Export page as PNG", "Ctrl+Shift+E"),
                                     ("Document properties", "Ctrl+D"),

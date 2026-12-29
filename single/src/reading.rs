@@ -495,6 +495,58 @@ impl Shell {
             }
         }
         let hand = ui.interact(view, ui.scope_id().with("hand"), Sense::click_and_drag());
+        let forms = self.editor.tool == editor::Tool::Read
+            && !self.find.select_mode
+            && self.find.mode.is_none();
+        if !forms || hand.clicked() || hand.drag_started() || self.page != old || key(Key::Escape) {
+            self.editor.field_focus = None;
+        }
+        if keyboard
+            && forms
+            && !self.editor.busy()
+            && action.is_none()
+            && let Some(Some(sheet)) = self.pages.get(&self.page)
+        {
+            let focus = self
+                .editor
+                .field_focus
+                .filter(|(page, _)| *page == self.page)
+                .map(|(_, i)| i);
+            let back = ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F6));
+            if back || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+                let mut fields = sheet
+                    .fields
+                    .iter()
+                    .filter(|a| !a.locked)
+                    .collect::<Vec<_>>();
+                if back {
+                    fields.reverse();
+                }
+                if let Some(field) = fields
+                    .iter()
+                    .find(|f| focus.is_none_or(|i| if back { f.index < i } else { f.index > i }))
+                    .or(fields.first())
+                {
+                    self.editor.field_focus = Some((self.page, field.index));
+                    let [a, b, c, d] = field.bounds;
+                    let page = &self.layout.pages[self.page as usize];
+                    if page.row_size.y > view.height() {
+                        self.scroll =
+                            page.top + ((b + d) * 0.5 * page.size.y - view.height() * 0.5) as f64;
+                    }
+                    self.pan = page.offset + ((a + c) * 0.5 - 0.5) * page.size.x;
+                    ctx.request_repaint();
+                }
+            } else if let Some(field) = sheet
+                .fields
+                .iter()
+                .find(|a| !a.locked && Some(a.index) == focus)
+                && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+            {
+                self.editor.activate_field(self.page, field);
+                ctx.request_repaint();
+            }
+        }
         let captured = self.annotation_input(&ctx, &hand, view, dpi);
         let mut drag = if captured || self.editor.tool != editor::Tool::Read {
             Vec2::ZERO
@@ -605,6 +657,7 @@ impl Shell {
             }
         }
         if self.page != old {
+            self.editor.field_focus = None;
             self.side.jump = !picked;
             ctx.request_repaint();
         }
@@ -658,6 +711,20 @@ impl Shell {
                                 r.min + vec2(c, d) * r.size(),
                             )
                             .intersect(r);
+                            if self.editor.field_focus == Some((page, field.index)) {
+                                p.rect_stroke(
+                                    area.expand(3.),
+                                    3.,
+                                    Stroke::new(4., Color32::WHITE),
+                                    StrokeKind::Middle,
+                                );
+                                p.rect_stroke(
+                                    area.expand(3.),
+                                    3.,
+                                    Stroke::new(2., Color32::from_rgb(0, 81, 174)),
+                                    StrokeKind::Middle,
+                                );
+                            }
                             let hovered = !on_field
                                 && hand
                                     .hover_pos()

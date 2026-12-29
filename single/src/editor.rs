@@ -69,6 +69,7 @@ pub struct Editor {
     stroke: Option<(i32, Vec<[f32; 2]>)>,
     draft: Option<Draft>,
     field: Option<FieldDraft>,
+    pub field_focus: Option<(i32, i32)>,
     confirm: bool,
     discard: bool,
     message: Option<String>,
@@ -90,6 +91,7 @@ impl Editor {
             return;
         }
         self.clear_position();
+        self.field_focus = Some((page, a.index));
         if matches!(a.kind, 2 | 3) {
             if a.kind == 2 || !a.checked {
                 self.add(
@@ -353,11 +355,27 @@ impl Editor {
                     d.style != d.field.style()
                         || d.text != d.field.value.replace("\r\n", "\n").replace('\r', "\n")
                 } else {
-                    ScrollArea::vertical().max_height(240.).show(ui, |ui| {
-                        for (i, s) in d.field.options.iter().enumerate() {
-                            ui.selectable_value(&mut d.choice, Some(i), s);
-                        }
-                    });
+                    let down = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown));
+                    let up = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp));
+                    let last = d.field.options.len() - 1;
+                    if down {
+                        d.choice = Some(d.choice.map_or(0, |i| (i + 1).min(last)));
+                    } else if up {
+                        d.choice = Some(d.choice.map_or(last, |i| i.saturating_sub(1)));
+                    }
+                    ui.weak("↑ ↓  Choose an option");
+                    ScrollArea::vertical()
+                        .id_salt((d.page, d.field.index))
+                        .max_height(240.)
+                        .show(ui, |ui| {
+                            for (i, s) in d.field.options.iter().enumerate() {
+                                let row = ui.selectable_value(&mut d.choice, Some(i), s);
+                                if (down || up || d.focus) && d.choice == Some(i) {
+                                    row.scroll_to_me(None);
+                                }
+                            }
+                        });
+                    d.focus = false;
                     d.choice != d.field.choice
                 };
                 ui.separator();

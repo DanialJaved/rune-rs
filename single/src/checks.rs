@@ -774,6 +774,15 @@ pub(super) fn reading_flow() {
     assert!(field(&r, 2).checked);
     r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
     r.capture("m25-filled");
+    r.press(Key::F6, Modifiers::NONE);
+    assert_eq!(r.app.editor.field_focus, Some((0, 0)));
+    r.press(Key::F6, Modifiers::SHIFT);
+    assert_eq!(r.app.editor.field_focus, Some((0, 2)));
+    assert!(field(&r, 2).checked);
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(!field(&r, 2).checked);
+    r.press(Key::Z, Modifiers::CTRL);
+    assert!(field(&r, 2).checked);
     r.app.path = Some("fixtures/SharedFields.pdf".into());
     r.app.count = 0;
     r.app.pages.clear();
@@ -792,6 +801,24 @@ pub(super) fn reading_flow() {
         r.step(vec![]);
     }
     r.capture("m26-list");
+    r.press(Key::ArrowDown, Modifiers::NONE);
+    r.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(field(&r, 2).choice, Some(0));
+    r.press(Key::F6, Modifiers::SHIFT);
+    assert_eq!(r.app.editor.field_focus, Some((0, 2)));
+    r.capture("m27-focus");
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.editor.blocked());
+    r.press(Key::ArrowDown, Modifiers::NONE);
+    r.press(Key::Enter, Modifiers::CTRL);
+    assert_eq!(field(&r, 2).value, "LHR");
+    r.press(Key::F6, Modifiers::NONE);
+    assert_eq!(r.app.editor.field_focus, Some((0, 0)));
+    assert!(field(&r, 0).checked);
+    r.press(Key::F6, Modifiers::NONE);
+    assert_eq!(r.app.editor.field_focus, Some((0, 1)));
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.editor.blocked());
     r.press(Key::Escape, Modifiers::NONE);
 }
 
