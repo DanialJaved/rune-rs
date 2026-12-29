@@ -209,22 +209,39 @@ impl Shell {
             Vec2::ZERO
         };
         if keyboard && key(Key::F) && action.is_none() {
-            action = Some(if self.wide || self.zoom != 1. {
+            action = Some(if self.fit != Fit::Page || self.zoom != 1. {
                 Action::FitPage
             } else {
                 Action::FitWidth
             })
         }
-        let before = (self.wide, self.zoom, self.rotation);
+        let before = (self.fit, self.zoom, self.rotation);
+        let gesture = if over_canvas {
+            ctx.input(|i| i.zoom_delta())
+        } else {
+            1.
+        };
         match action {
-            Some(Action::FitPage | Action::FitWidth) => {
-                self.wide = action == Some(Action::FitWidth);
+            Some(Action::FitPage | Action::FitWidth | Action::AutoZoom) => {
+                self.fit = match action {
+                    Some(Action::FitWidth) => Fit::Width,
+                    Some(Action::AutoZoom) => Fit::Automatic,
+                    _ => Fit::Page,
+                };
                 self.zoom = 1.;
+            }
+            Some(Action::Preset(percent)) => {
+                self.fit = Fit::Fixed;
+                self.zoom = percent as f32 / 100.;
             }
             Some(Action::Right) => self.rotation = (self.rotation + 1) % 4,
             Some(Action::Left) => self.rotation = (self.rotation + 3) % 4,
             Some(Action::ZoomIn) => self.zoom = (self.zoom * 1.25).min(5.),
             Some(Action::ZoomOut) => self.zoom = (self.zoom / 1.25).max(0.25),
+            None if gesture != 1. => {
+                self.zoom = (self.zoom * gesture).clamp(0.25, 5.);
+                wheel = Vec2::ZERO;
+            }
             _ => {}
         }
         let navigating = matches!(action, Some(Action::Back | Action::Forward));
@@ -316,10 +333,32 @@ impl Shell {
             }
             self.history.forward.clear();
         }
+        // Store a normalized point on the old page, then project it into the
+        // new layout. Keyboard zoom uses the centre and gestures use the pointer.
+        let anchor = if old == self.page
+            && before.2 == self.rotation
+            && (gesture != 1.
+                || matches!(
+                    action,
+                    Some(Action::Preset(_) | Action::ZoomIn | Action::ZoomOut)
+                )) {
+            let at = if gesture != 1. {
+                ctx.input(|i| i.pointer.hover_pos())
+                    .unwrap_or(view.center())
+            } else {
+                view.center()
+            };
+            self.layout.pages.get(old as usize).map(|p| {
+                let r = p.rect(view, self.scroll, self.pan, dpi);
+                (at, (at - r.min) / r.size())
+            })
+        } else {
+            None
+        };
         let changed = self.layout.update(
             &self.sizes,
             view.size(),
-            self.wide,
+            self.fit,
             self.zoom,
             self.rotation,
             dpi,
@@ -335,7 +374,7 @@ impl Shell {
             || keyboard && (key(Key::Home) || key(Key::End));
         // Keep document coordinates for selection, search and switching layouts.
         let mut backwards = false;
-        if self.single_page && over_canvas && !jump && self.find.target.is_none() {
+        if self.single_page && over_canvas && gesture == 1. && !jump && self.find.target.is_none() {
             // Only a new gesture at an edge turns a page, never the smooth scroll tail.
             if let Some((time, delta)) = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
@@ -368,6 +407,11 @@ impl Shell {
                 wheel = Vec2::ZERO;
                 self.pan = 0.;
             }
+        }
+        if changed && let Some((at, fraction)) = anchor {
+            let p = &self.layout.pages[self.page as usize];
+            self.scroll = p.top + (fraction.y * p.size.y - (at.y - view.top())) as f64;
+            self.pan = (fraction.x - 0.5) * p.size.x - (at.x - view.center().x);
         }
         if let Some(hit) = &self.find.target {
             if let Some(Some(sheet)) = self.pages.get(&hit.page) {

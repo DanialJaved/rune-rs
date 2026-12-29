@@ -78,7 +78,7 @@ impl Shell {
         let dpi = ctx.pixels_per_point();
         if self
             .layout
-            .update(&self.sizes, area.size(), false, 1., self.rotation, dpi)
+            .update(&self.sizes, area.size(), Fit::Page, 1., self.rotation, dpi)
         {
             self.pages.clear();
         }

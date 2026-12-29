@@ -445,11 +445,25 @@ pub(super) fn reading_flow() {
     r.press(Key::R, Modifiers::CTRL);
     assert_eq!(r.app.rotation, 1);
     r.press(Key::Num2, Modifiers::CTRL);
-    assert!(r.app.wide);
+    assert_eq!(r.app.fit, Fit::Width);
     r.press(Key::Equals, Modifiers::CTRL);
     assert!(r.app.zoom > 1.);
     r.press(Key::Num0, Modifiers::CTRL);
-    assert!(!r.app.wide);
+    assert_eq!(r.app.fit, Fit::Page);
+    r.press(Key::Num1, Modifiers::CTRL | Modifiers::SHIFT);
+    assert_eq!(r.app.fit, Fit::Fixed);
+    assert_eq!(r.app.layout.pages[1].size, vec2(380., 760.));
+    let anchor = pos2(633., 280.);
+    let fraction = |r: &TestReader| {
+        let view = Rect::from_min_max(pos2(229., 51.), pos2(1008., 700.));
+        let rect = r.app.layout.pages[1].rect(view, r.app.scroll, r.app.pan, 1.);
+        (anchor - rect.min) / rect.size()
+    };
+    let prior = fraction(&r);
+    r.step(vec![Event::PointerMoved(anchor), Event::Zoom(2.5)]);
+    r.settle();
+    assert!((fraction(&r) - prior).length() < 0.003);
+    r.press(Key::Num0, Modifiers::CTRL);
     r.press(Key::B, Modifiers::CTRL);
     assert!(r.app.side.bookmarks.contains(&1));
     assert_eq!(r.app.side.chapters.len(), 4);

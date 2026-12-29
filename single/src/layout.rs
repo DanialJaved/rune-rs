@@ -1,11 +1,20 @@
 use eframe::egui::*;
 
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Fit {
+    #[default]
+    Page,
+    Width,
+    Automatic,
+    Fixed,
+}
+
 #[derive(Default)]
 pub struct Layout {
     pub pages: Vec<Page>,
     pub max: f64,
     pub width: f32,
-    pub key: Option<(Vec2, bool, f32, i32, f32)>,
+    pub key: Option<(Vec2, Fit, f32, i32, f32)>,
 }
 pub struct Page {
     pub top: f64,
@@ -25,12 +34,12 @@ impl Layout {
         &mut self,
         sizes: &[[f32; 2]],
         viewport: Vec2,
-        wide: bool,
+        mode: Fit,
         zoom: f32,
         rotation: i32,
         dpi: f32,
     ) -> bool {
-        let key = (viewport, wide, zoom, rotation, dpi);
+        let key = (viewport, mode, zoom, rotation, dpi);
         if self.key == Some(key) {
             return false;
         }
@@ -44,10 +53,11 @@ impl Layout {
             } else {
                 vec2(h, w)
             };
-            let fit = if wide {
-                viewport.x / wh.x
-            } else {
-                (viewport.x / wh.x).min(viewport.y / wh.y)
+            let fit = match mode {
+                Fit::Page => (viewport.x / wh.x).min(viewport.y / wh.y),
+                Fit::Width => viewport.x / wh.x,
+                Fit::Automatic => (viewport.x / wh.x).min(1.),
+                Fit::Fixed => 1.,
             };
             let size = ((wh * fit * zoom * dpi).round() / dpi).max(Vec2::splat(1.));
             if self.pages.is_empty() {
@@ -85,8 +95,8 @@ fn continuous() {
     let mut pages = vec![[480., 680.], [760., 380.], [500., 500.]];
     pages.resize(1000, [480., 680.]);
     for rot in 0..4 {
-        for wide in [false, true] {
-            l.update(&pages, vec2(800., 640.), wide, 1., rot, 1.5);
+        for mode in [Fit::Page, Fit::Width, Fit::Automatic, Fit::Fixed] {
+            l.update(&pages, vec2(800., 640.), mode, 1., rot, 1.5);
             for n in [0, 1, 2, 998, 999] {
                 let y = l.jump(n, 640.);
                 assert_eq!(l.current(y, 640.), n);

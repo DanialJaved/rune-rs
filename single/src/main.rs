@@ -15,6 +15,7 @@ struct Sheet {
 }
 mod menus;
 mod sidebar;
+use layout::Fit;
 use menus::Action;
 use sidebar::Sidebar;
 use std::process::Command;
@@ -74,7 +75,7 @@ struct Shell {
     layout: layout::Layout,
     find: find::Find,
     error: Option<&'static str>,
-    wide: bool,
+    fit: Fit,
     single_page: bool,
     night: bool,
     last_wheel: Option<f64>,
@@ -190,7 +191,7 @@ impl Shell {
             layout: Default::default(),
             find: Default::default(),
             error: None,
-            wide: false,
+            fit: Fit::Page,
             single_page: false,
             night: false,
             last_wheel: None,
@@ -229,6 +230,19 @@ impl Shell {
         p.rect_filled(bar, 10, t.paper);
         p.rect_stroke(bar, 10, Stroke::new(1., t.edge), StrokeKind::Inside);
         let mut action = None;
+        if canvas.width() >= 372.
+            && let Some(page) = self.layout.pages.get(self.page as usize)
+        {
+            let points = self.sizes[self.page as usize][(self.rotation % 2) as usize];
+            let zoom = format!("{:.0}%", 100. * page.size.x / points);
+            let r = Rect::from_center_size(c - vec2(176., 0.), vec2(62., 34.));
+            p.rect_filled(r, 9, t.paper);
+            p.rect_stroke(r, 9, Stroke::new(1., t.edge), StrokeKind::Inside);
+            if button(ui, r, "Actual size  ·  Ctrl+Shift+1", t.hover) {
+                action = Some(Action::Preset(100));
+            }
+            label(&p, r.center(), &zoom, 12.5, t.fg);
+        }
         let pen = Stroke::new(1.45, t.fg);
         for dir in [-1, 1] {
             let d = dir as f32;
@@ -283,7 +297,7 @@ impl Shell {
             p.vline(c.x + x, c.y - 8. ..=c.y + 8., Stroke::new(1., t.edge));
         }
         let f = c + vec2(112., 0.);
-        let fit = self.wide || self.zoom != 1.;
+        let fit = self.fit != Fit::Page || self.zoom != 1.;
         if button(
             ui,
             Rect::from_center_size(f, vec2(38., 28.)),
@@ -354,6 +368,7 @@ impl Shell {
                                     ("Select page text", "Ctrl+A"),
                                     ("Strikeout", "Ctrl+Shift+X"),
                                     ("Single / continuous", "Ctrl+1"),
+                                    ("Actual size", "Ctrl+Shift+1"),
                                     ("Night mode", "Ctrl+I"),
                                     ("Full screen / present", "F11 / Ctrl+L"),
                                     ("Select text / copy", "Drag over text / Ctrl+C"),

@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+View → Zoom presets offers 50% to 400% and Automatic, which fits width up to 100%. Ctrl+Shift+1 or clicking the zoom percentage sets actual size (one logical pixel per PDF point, as in Rune WinUI). Pinch or use Ctrl+wheel to zoom around the pointer. The percentage is hidden in narrow reading areas.
+
 Click an embedded page link to jump and use Alt+Left to return. Web links require confirmation. Only HTTP and HTTPS with printable ASCII addresses are supported. Other PDF actions are ignored. Use Alt+V to select linked text without following it.
 
 File → Document properties (Ctrl+D) shows metadata, permissions, page measurements, file information and fonts. The font inventory checks the first 50 pages, including one level of form objects, up to 100,000 inspected objects. Dates are shown as recorded in the PDF. Signature details are informational only. Rune does not validate signatures.

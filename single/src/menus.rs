@@ -16,6 +16,8 @@ pub enum Action {
     Close,
     Sidebar,
     FitPage,
+    AutoZoom,
+    Preset(u16),
     ToggleLayout,
     Fullscreen,
     Present,
@@ -166,6 +168,30 @@ pub fn show(
             ] {
                 item(ui, &mut action, name, key, id, loaded);
             }
+            ui.menu_button("Zoom presets", |ui| {
+                item(ui, &mut action, "Automatic", "", AutoZoom, loaded);
+                for percent in [50, 70, 85, 100, 125, 150, 175, 200, 300, 400] {
+                    if percent == 100 {
+                        item(
+                            ui,
+                            &mut action,
+                            "Actual size (100%)",
+                            "Ctrl+Shift+1",
+                            Preset(100),
+                            loaded,
+                        );
+                    } else {
+                        item(
+                            ui,
+                            &mut action,
+                            &format!("{percent}%"),
+                            "",
+                            Preset(percent),
+                            loaded,
+                        );
+                    }
+                }
+            });
             ui.separator();
             item(ui, &mut action, "Rotate right", "Ctrl+R", Right, loaded);
             item(ui, &mut action, "Rotate left", "Ctrl+Shift+R", Left, loaded);
@@ -307,6 +333,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::B => Some(Bookmark),
         Key::R => Some(if modifiers.shift { Left } else { Right }),
         Key::Num0 => Some(FitPage),
+        Key::Num1 if modifiers.shift => Some(Preset(100)),
         Key::Num1 => Some(ToggleLayout),
         Key::I => Some(Night),
         Key::Num2 => Some(FitWidth),
