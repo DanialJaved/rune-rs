@@ -85,12 +85,16 @@ impl Shell {
             dpi,
             Spread::Single,
         ) {
-            self.pages.clear();
+            self.hold_frames();
         }
+        self.trim_frames((self.page - 1).max(0) as usize..(self.page + 2).min(self.count) as usize);
         self.pages.retain(|n, _| (*n - self.page).abs() <= 1);
         let p = ui.painter();
         p.rect_filled(area, 0, Color32::BLACK);
         let r = Rect::from_center_size(area.center(), self.layout.pages[self.page as usize].size);
+        if !self.pages.contains_key(&self.page) {
+            self.paint_frame(p, self.page, r);
+        }
         match self.pages.get(&self.page) {
             Some(Some(sheet)) => {
                 p.image(
@@ -100,6 +104,9 @@ impl Shell {
                     Color32::WHITE,
                 );
             }
+            None if self
+                .frames
+                .contains_key(&self.editor.source_page(self.page)) => {}
             status => label(
                 p,
                 area.center(),

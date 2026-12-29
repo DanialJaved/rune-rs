@@ -5,6 +5,7 @@ mod commands;
 mod editor;
 mod find;
 mod layout;
+mod portable;
 mod presentation;
 mod properties;
 mod reading;
@@ -44,6 +45,16 @@ fn main() -> eframe::Result {
         checks::reading_flow();
         return Ok(());
     }
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--check-beta")])
+    {
+        if let Err(error) = portable::check() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let opts = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_inner_size([1024., 760.])
@@ -52,7 +63,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Rune",
+        "Rune RS Beta",
         opts,
         Box::new(|cc| {
             let ctx = cc.egui_ctx.clone();
@@ -93,6 +104,9 @@ struct Shell {
     presenting: bool,
     power: presentation::Power,
     count: i32,
+    // Only pixels, never stale interactive fields, links or annotation metadata.
+    frames: std::collections::HashMap<i32, TextureHandle>,
+    fallback_draws: usize,
     pages: std::collections::HashMap<i32, Option<Sheet>>,
     sizes: Vec<[f32; 2]>,
     layout: layout::Layout,
@@ -223,6 +237,8 @@ impl Shell {
             presenting: false,
             power: Default::default(),
             count: 0,
+            frames: Default::default(),
+            fallback_draws: 0,
             pages: Default::default(),
             sizes: vec![],
             layout: Default::default(),
@@ -364,6 +380,35 @@ impl Shell {
         action
     }
 
+    fn about(&mut self, ctx: &Context, ui: &mut Ui) {
+        ui.visuals_mut().hyperlink_color = Palette::new(ui.visuals().dark_mode).accent;
+        ui.set_width((ctx.content_rect().width() - 64.).min(340.));
+        ui.spacing_mut().item_spacing.y = 9.;
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(48., 48.), Sense::hover());
+            mark(ui.painter(), rect.center(), 42.);
+            ui.vertical(|ui| {
+                ui.heading("Rune RS");
+                ui.weak("Beta 1   ·   Windows x64");
+            });
+        });
+        ui.separator();
+        ui.label("Read, annotate and organize PDFs locally.");
+        ui.label("Save As writes a new copy and leaves the original intact.");
+        ui.small("Built with Rust, egui and PDFium. See the included notices for licenses.");
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .link("Support Rune")
+                .on_hover_text("Open ko-fi.com/danialjaved in your browser")
+                .clicked()
+                && !window::open_web("https://ko-fi.com/danialjaved")
+            {
+                self.notice = Some("Could not open the support page.".into());
+            }
+            ui.weak("Optional · Ko-fi");
+        });
+    }
     fn dialogs(&mut self, ctx: &Context) {
         if matches!(self.dialog, Some(Action::Settings | Action::Styles)) {
             self.settings_dialog(ctx);
@@ -386,8 +431,7 @@ impl Shell {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 if kind == Action::About {
-                    ui.label("Rune  ·  Single-document prototype");
-                    ui.label("Rust, egui and PDFium");
+                    self.about(ctx, ui);
                 } else {
                     ScrollArea::vertical()
                         .max_height(ctx.content_rect().height() * 0.72)
@@ -597,7 +641,7 @@ impl eframe::App for Shell {
             .as_ref()
             .and_then(|f| f.file_name())
             .and_then(|n| n.to_str())
-            .unwrap_or("Rune");
+            .unwrap_or("Rune RS Beta");
 
         let title_rect = Rect::from_min_max(
             pos2(window::MENU_END + 4., 0.),
@@ -621,7 +665,7 @@ impl eframe::App for Shell {
         if (self.path.is_none() && self.recent.is_empty()) || self.error.is_some() {
             let c = canvas.center();
             mark(&p, c - vec2(0., 86.), 54.);
-            label(&p, c - vec2(0., 28.), "Rune", 26., fg);
+            label(&p, c - vec2(0., 28.), "Rune RS Beta", 26., fg);
             label(
                 &p,
                 c + vec2(0., 5.),
@@ -636,7 +680,8 @@ impl eframe::App for Shell {
             label(&p, c + vec2(0., 102.), "Ctrl + O", 12., muted);
         }
 
-        if cfg!(debug_assertions) && key(Key::F12) {
+        #[cfg(debug_assertions)]
+        if key(Key::F12) {
             ctx.request_screenshot(|img| {
                 let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("target")
@@ -756,7 +801,7 @@ impl eframe::App for Shell {
             if self.reader.idle() {
                 let file = self.path.clone().unwrap();
                 ctx.send_viewport_cmd(ViewportCommand::Title(format!(
-                    "{}  —  Rune",
+                    "{}  —  Rune RS Beta",
                     file.file_name().unwrap_or_default().to_string_lossy()
                 )));
                 self.reader.request(Job::Open(file));

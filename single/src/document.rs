@@ -167,6 +167,11 @@ pub use links::{Destination, Link};
 pub use properties::Properties;
 impl Pdf {
     fn new() -> Result<Self, &'static str> {
+        #[cfg(not(debug_assertions))]
+        let path = std::env::current_exe()
+            .map_err(|_| "Cannot locate Rune.")?
+            .with_file_name("pdfium.dll");
+        #[cfg(debug_assertions)]
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()

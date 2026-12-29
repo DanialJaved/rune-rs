@@ -93,9 +93,8 @@ impl Shell {
             Err(e) => self.error = Some(e),
             Ok(Output::Revised(result)) => {
                 if result.is_ok() {
+                    self.hold_frames();
                     self.remap_pages();
-                    self.pages.clear();
-                    self.side.thumbs.clear();
                     self.find.selection = None;
                 }
                 if result.is_ok()
@@ -111,6 +110,8 @@ impl Shell {
                 ctx.request_repaint();
             }
             Ok(Output::Opened(info)) => {
+                self.frames.clear();
+                self.pages.clear();
                 self.layout = Default::default();
                 self.properties = None;
                 self.history = Default::default();
@@ -133,6 +134,7 @@ impl Shell {
                         }),
                     );
                 } else if self.layout.key.is_some() && self.request(req.page) == req {
+                    self.frames.remove(&self.editor.source_page(req.page));
                     self.pages.insert(
                         req.page,
                         result.ok().map(|r| Sheet {
@@ -141,7 +143,7 @@ impl Shell {
                             texture: ctx.load_texture(
                                 "page",
                                 display_image(r.size, r.rgba, self.night),
-                                TextureOptions::NEAREST,
+                                TextureOptions::LINEAR,
                             ),
                             marks: r.marks,
                             letters: r.letters,
@@ -161,6 +163,35 @@ impl Shell {
                 self.find.accept(query, next, hits, has_text, skipped)
             }
             _ => {}
+        }
+    }
+    pub(super) fn hold_frames(&mut self) {
+        for (n, sheet) in self.pages.drain() {
+            if let Some(s) = sheet {
+                self.frames.insert(self.editor.source_page(n), s.texture);
+            }
+        }
+    }
+    pub(super) fn trim_frames(&mut self, near: std::ops::Range<usize>) {
+        if self.frames.is_empty() {
+            return;
+        }
+        let ids: std::collections::HashSet<_> =
+            near.map(|i| self.editor.source_page(i as i32)).collect();
+        self.frames.retain(|id, _| ids.contains(id));
+    }
+    pub(super) fn paint_frame(&mut self, p: &Painter, page: i32, r: Rect) -> bool {
+        if let Some(texture) = self.frames.get(&self.editor.source_page(page)) {
+            p.image(
+                texture.id(),
+                r,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+            self.fallback_draws += 1;
+            true
+        } else {
+            false
         }
     }
     pub(super) fn request(&self, page: i32) -> Request {
@@ -207,6 +238,7 @@ impl Shell {
         }
         if action == Some(Action::Night) {
             self.night = !self.night;
+            self.frames.clear();
             self.pages.clear();
             self.side.thumbs.clear();
         }
@@ -382,6 +414,8 @@ impl Shell {
             }
         }
         if before.2 != self.rotation {
+            self.frames.clear();
+            self.pages.clear();
             self.side.thumbs.clear();
             self.editor.clear_position();
         }
@@ -430,7 +464,7 @@ impl Shell {
             self.spread,
         );
         if changed {
-            self.pages.clear();
+            self.hold_frames();
             self.pan = 0.;
         }
         let mut jump = changed
@@ -699,7 +733,22 @@ impl Shell {
         } else {
             self.layout.visible(self.scroll, view.height())
         };
-        self.pages.retain(|n, _| range.contains(&(*n as usize)));
+        // A short reverse pan should reuse the page just outside the viewport.
+        let near = range.start.saturating_sub(1)..(range.end + 1).min(self.count as usize);
+        self.pages.retain(|n, s| {
+            if range.contains(&(*n as usize)) {
+                return true;
+            }
+            if near.contains(&(*n as usize))
+                && let Some(sheet) = s
+                && sheet.texture.byte_size() <= 12 * 1024 * 1024
+            {
+                self.frames
+                    .insert(self.editor.source_page(*n), sheet.texture.clone());
+            }
+            false
+        });
+        self.trim_frames(near);
         let p = ui.painter().with_clip_rect(view);
         let mut missing = None;
         let mut cursor = if self.find.select_mode {
@@ -815,6 +864,13 @@ impl Shell {
                     }
                 }
                 fail => {
+                    let pending = fail.is_none();
+                    if pending && self.paint_frame(&p, page, r) {
+                        if missing.is_none() || page == self.page {
+                            missing = Some(page);
+                        }
+                        continue;
+                    }
                     p.rect_filled(
                         r,
                         0,
@@ -824,7 +880,7 @@ impl Shell {
                             t.paper
                         },
                     );
-                    let text = if fail.is_none() {
+                    let text = if pending {
                         if missing.is_none() || page == self.page {
                             missing = Some(page)
                         }

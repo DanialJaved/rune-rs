@@ -529,9 +529,34 @@ pub(super) fn reading_flow() {
         (anchor - rect.min) / rect.size()
     };
     let prior = fraction(&r);
+    let draws = r.app.fallback_draws;
+    let start = std::time::Instant::now();
     r.step(vec![Event::PointerMoved(anchor), Event::Zoom(2.5)]);
+    assert!(r.app.fallback_draws > draws);
+    eprintln!(
+        "zoom event to retained frame {:?}, {} retained draws",
+        start.elapsed(),
+        r.app.fallback_draws - draws
+    );
+    r.capture("beta-zoom-pending");
     r.settle();
     assert!((fraction(&r) - prior).length() < 0.003);
+    let start = std::time::Instant::now();
+    let mut covered = 0;
+    for i in 0..12 {
+        let before = r.app.fallback_draws;
+        r.step(vec![Event::Zoom(if i % 2 == 0 { 1.04 } else { 1. / 1.04 })]);
+        if r.app.fallback_draws > before {
+            covered += 1;
+        }
+    }
+    let elapsed = start.elapsed();
+    r.settle();
+    eprintln!(
+        "Retained frames {covered}/12, input loop {elapsed:?}, settled {:?}",
+        start.elapsed()
+    );
+    assert_eq!(covered, 12);
     r.press(Key::Num0, Modifiers::CTRL);
     r.app.state_root = Some(PathBuf::from(format!(
         "target/state-{}-{}",
@@ -631,14 +656,44 @@ pub(super) fn reading_flow() {
     for _ in 0..15 {
         r.step(vec![]);
     }
-    r.click(pos2(448., 270.));
-    r.click(pos2(318., 299.));
-    r.click(pos2(318., 386.));
-    r.click(pos2(318., 410.));
-    r.click(pos2(334., 536.));
+    for key in ["Light", "vim", "previews", "restore", "save"] {
+        let pt = r
+            .ctx
+            .data_mut(|d| d.get_temp::<Pos2>(Id::unique(("preferences", key))))
+            .unwrap();
+        r.click(pt);
+    }
     r.settle();
     assert!(!r.app.settings.vim && r.app.draft.is_none());
     assert_eq!(r.ctx.theme(), Theme::Light);
+    r.app.dialog = Some(Action::About);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("beta-about");
+    r.press(Key::Escape, Modifiers::NONE);
+    r.press(Key::Comma, Modifiers::CTRL);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("beta-preferences-light");
+    let narrow = Rect::from_min_size(Pos2::ZERO, vec2(520., 360.));
+    for _ in 0..8 {
+        let frame = r.ctx.run_ui(
+            RawInput {
+                screen_rect: Some(narrow),
+                ..Default::default()
+            },
+            |ui| r.app.ui(ui, &mut r.frame),
+        );
+        r.output.append(frame);
+    }
+    let save = r
+        .ctx
+        .data_mut(|d| d.get_temp::<Pos2>(Id::unique(("preferences", "save"))))
+        .unwrap();
+    assert!(narrow.contains(save), "{save:?}");
+    r.press(Key::Escape, Modifiers::NONE);
     r.app.settings = Default::default();
     r.app.load_settings(&r.ctx);
     assert!(!r.app.settings.vim && !r.app.settings.previews && !r.app.settings.restore);
@@ -965,12 +1020,16 @@ pub(super) fn reading_flow() {
     r.step(vec![Event::PointerMoved(from), mouse(from, true)]);
     r.step(vec![Event::PointerMoved(to)]);
     r.capture("m33-drop");
+    let thumb = r.app.side.thumbs[&0].as_ref().unwrap().id();
+    let draws = r.app.fallback_draws;
     r.step(vec![mouse(to, false)]);
     r.settle();
+    assert!(r.app.fallback_draws > draws);
     let moved = vec![sizes[1], sizes[3], sizes[0], sizes[2]];
     assert_eq!(r.app.sizes, moved);
     assert_eq!(r.app.side.bookmarks[&2], "Start");
     assert_eq!(r.app.editor.source_page(2), 0);
+    assert_eq!(r.app.side.thumbs[&2].as_ref().unwrap().id(), thumb);
     assert_eq!(r.app.side.chapters[0].page, Some(2));
     assert_eq!(r.app.side.selected, [2, 3].into());
     r.capture("m33-moved");
@@ -1225,7 +1284,9 @@ impl TestReader {
                 && (size(&small).x / size(&small).y - 2.).abs() < 0.01
         );
         self.click(start);
+        let draws = self.app.fallback_draws;
         self.drag_mark(start, start + vec2(65., 85.));
+        assert!(self.app.fallback_draws > draws);
         assert!(text(self).anchor[0] > small.anchor[0]);
         self.capture("m22-moved");
         self.press(Key::Z, Modifiers::CTRL);

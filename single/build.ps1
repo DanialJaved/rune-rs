@@ -1,6 +1,7 @@
-param([switch]$Test)
+param([switch]$Test, [switch]$Release)
 $ErrorActionPreference = 'Stop'
 $originalPath = $env:PATH
+$originalFlags = $env:RUSTFLAGS
 Push-Location $PSScriptRoot
 try {
     $portable = Get-ChildItem -Path target/llvm-mingw-*-ucrt-x86_64 -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -18,9 +19,17 @@ try {
         }
     }
     $action = if ($Test) { 'test' } else { 'build' }
-    cargo @toolchain $action --locked
+    $options = @()
+    if ($Release) {
+        if ($Test) { throw 'Use -Test for debug tests, then -Release for the portable build.' }
+        $options += '--release'
+        $project = Split-Path (Split-Path $PSScriptRoot)
+        $env:RUSTFLAGS = "--remap-path-prefix=$HOME=/user --remap-path-prefix=$project=/src"
+    }
+    cargo @toolchain $action --locked @options
     if ($LASTEXITCODE -ne 0) { throw "Cargo $action failed." }
 } finally {
+    $env:RUSTFLAGS = $originalFlags
     $env:PATH = $originalPath
     Pop-Location
 }

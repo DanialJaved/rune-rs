@@ -1,4 +1,10 @@
 use super::*;
+fn control(_response: Response, _key: &'static str) {
+    #[cfg(any(test, debug_assertions))]
+    _response
+        .ctx
+        .data_mut(|d| d.insert_temp(Id::unique(("preferences", _key)), _response.rect.center()));
+}
 use document::{Kind, Paint};
 const TOOLS: [Kind; 4] = [Kind::Ink, Kind::Highlight, Kind::Underline, Kind::Strike];
 const COLORS: [u32; 18] = [
@@ -171,6 +177,78 @@ impl Settings {
     }
 }
 
+fn preferences(ui: &mut Ui, ctx: &Context, s: &mut Settings, save: &mut bool, cancel: &mut bool) {
+    let t = Palette::new(ui.visuals().dark_mode);
+    ui.set_width((ctx.content_rect().width() - 56.).min(408.));
+    ui.spacing_mut().item_spacing.y = 7.;
+    ui.spacing_mut().button_padding = vec2(10., 4.);
+    ui.horizontal(|ui| {
+        ui.heading("Preferences");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.weak("Rune RS Beta");
+        });
+    });
+    let group = |ui: &mut Ui, title: &str, body: &mut dyn FnMut(&mut Ui)| {
+        Frame::new()
+            .fill(t.paper)
+            .stroke(Stroke::new(1., t.edge))
+            .corner_radius(8)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(title).strong().color(t.accent));
+                body(ui);
+            });
+    };
+    ScrollArea::vertical()
+        .max_height((ctx.content_rect().height() - 138.).max(96.))
+        .show(ui, |ui| {
+            group(ui, "Appearance", &mut |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Theme");
+                    for (value, label) in [
+                        (ThemePreference::System, "System"),
+                        (ThemePreference::Light, "Light"),
+                        (ThemePreference::Dark, "Dark"),
+                    ] {
+                        control(ui.selectable_value(&mut s.theme, value, label), label);
+                    }
+                });
+            });
+            group(ui, "Reading", &mut |ui| {
+                ui.checkbox(&mut s.sidebar, "Show sidebar when opening a PDF");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Default tool");
+                    ui.radio_value(&mut s.select, false, "Hand");
+                    ui.radio_value(&mut s.select, true, "Select text");
+                });
+                ui.checkbox(&mut s.awake, "Keep the screen awake while reading");
+                control(ui.checkbox(&mut s.vim, "Keyboard navigation"), "vim");
+                ui.small("J / K scroll   ·   H / L pan   ·   gg / G first or last page");
+                ui.small("N / P turn pages   ·   N / Shift+N step through matches");
+            });
+            group(ui, "Startup and recent files", &mut |ui| {
+                control(
+                    ui.checkbox(&mut s.restore, "Reopen the last session at startup"),
+                    "restore",
+                );
+                control(
+                    ui.checkbox(&mut s.previews, "Show first-page previews in recent files"),
+                    "previews",
+                );
+            });
+        });
+    ui.horizontal_wrapped(|ui| {
+        let apply = ui.button("Save");
+        *save = apply.clicked();
+        control(apply, "save");
+        *cancel = ui.button("Cancel").clicked();
+        if ui.button("Restore defaults").clicked() {
+            *s = Settings::default();
+        }
+    });
+}
+
 impl Shell {
     pub(super) fn remember_text(&mut self, mut style: document::BoxStyle) {
         style.width = 0;
@@ -197,39 +275,11 @@ impl Shell {
         let mut save = false;
         let mut cancel = false;
         Modal::new(Id::unique("settings")).show(ctx, |ui| {
-            if self.dialog==Some(Action::Styles){
-                s.style_panel(ui,&mut self.style_index,&mut save,&mut cancel);
+            if self.dialog == Some(Action::Styles) {
+                s.style_panel(ui, &mut self.style_index, &mut save, &mut cancel);
                 return;
             }
-            ui.set_width(400.);
-            ui.spacing_mut().item_spacing.y = 7.;
-            ui.heading("Settings");
-            ui.separator();
-            ui.horizontal(|ui|{
-                ui.label("Theme");
-                for (value,label) in [(ThemePreference::System,"System"),(ThemePreference::Light,"Light"),(ThemePreference::Dark,"Dark")] {
-                    ui.selectable_value(&mut s.theme, value,label);
-                }
-            });
-            ui.checkbox(&mut s.vim, "Keyboard navigation");
-            ui.label("j/k scroll · h/l pan · gg/G first/last · n/p next/previous page\nn and Shift+N move between active search matches");
-            ui.checkbox(&mut s.awake, "Keep the screen awake while reading");
-            ui.checkbox(&mut s.previews, "Show first-page previews in recent documents");
-            ui.checkbox(&mut s.restore, "Reopen the last session at startup");
-            ui.separator();
-            ui.strong("When opening a document");
-            ui.checkbox(&mut s.sidebar, "Show the sidebar");
-            ui.horizontal(|ui| {
-                ui.label("Reading tool");
-                ui.radio_value(&mut s.select,false,"Hand");
-                ui.radio_value(&mut s.select,true,"Select text");
-            });
-            ui.separator();
-            ui.horizontal(|ui|{
-                save = ui.button("Save").clicked();
-                cancel = ui.button("Cancel").clicked();
-                if ui.button("Restore defaults").clicked() { s = Settings::default(); }
-            });
+            preferences(ui, ctx, &mut s, &mut save, &mut cancel);
         });
         self.draft = Some(s);
         if save || cancel || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {

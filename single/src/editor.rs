@@ -743,6 +743,7 @@ impl Shell {
             prev.last()
         };
         let Some(delta) = delta.filter(|e| e.change.assembly()) else {
+            self.side.thumbs.clear();
             return;
         };
         if self.editor.original_sizes.is_empty() {
@@ -822,6 +823,10 @@ impl Shell {
         {
             *n = map(*n);
         }
+        self.side.thumbs = std::mem::take(&mut self.side.thumbs)
+            .into_iter()
+            .filter_map(|(n, thumb)| Some((locate(n)?, thumb)))
+            .collect();
         self.editor.hidden_marks = marks;
         self.editor.source_order = order;
         self.side.jump = true;
