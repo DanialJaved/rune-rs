@@ -22,7 +22,8 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 
 - Scroll continuously using the wheel, trackpad or right scrollbar. The page indicator follows the viewport centre. Use arrows, Page Up/Down, Home/End and Ctrl+G for navigation.
 - F switches between fitting the page and fitting its width. View also contains zoom and rotation. Each page keeps its own aspect ratio.
-- F9 toggles the sidebar. Its bottom switcher selects thumbnails, embedded chapters or window-local bookmarks. Ctrl+B toggles a personal bookmark.
+- F9 toggles the sidebar. Its bottom switcher selects thumbnails, embedded chapters or personal bookmarks. Ctrl+B toggles a bookmark. Use F2 on a bookmarked page or double-click its bookmark to rename it. Right-click for rename and removal.
+- Bookmark names and page numbers are stored under `%LOCALAPPDATA%\RuneRS\documents`, keyed by the PDF's absolute path. Moving the PDF changes its key. Other windows see changes when reopened. No bookmarks are written into the PDF.
 - Drag over text to select within one page. Ctrl+C copies it. Drag blank areas to pan. Tools → Select text toggles selection from the nearest character.
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.

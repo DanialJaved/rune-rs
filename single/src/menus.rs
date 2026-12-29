@@ -38,6 +38,7 @@ pub enum Action {
     Forward,
     SelectPage,
     Bookmark,
+    Rename,
     Help,
     About,
     Pending,
@@ -312,6 +313,15 @@ pub fn show(
             for name in ["Text box", "Signature…"] {
                 item(ui, &mut action, name, "", Pending, false);
             }
+            ui.separator();
+            item(
+                ui,
+                &mut action,
+                "Rename bookmark…",
+                "F2",
+                Rename,
+                loaded && bookmarked,
+            );
         });
         ui.menu_button("Help", |ui| {
             item(ui, &mut action, "Find a command…", "Ctrl+K", Commands, true);
@@ -346,6 +356,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::ArrowRight if loaded && modifiers.alt => Some(Forward),
         Key::W | Key::F4 if modifiers.ctrl => Some(Close),
         Key::F1 => Some(Help),
+        Key::F2 if loaded => Some(Rename),
         Key::F11 => Some(Fullscreen),
         Key::F9 if loaded => Some(Sidebar),
         Key::V if loaded && modifiers.alt => Some(Select),

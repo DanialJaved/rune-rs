@@ -16,6 +16,7 @@ struct Sheet {
 }
 mod menus;
 mod sidebar;
+mod state;
 use layout::{Fit, Spread};
 use menus::Action;
 use sidebar::Sidebar;
@@ -53,6 +54,7 @@ fn main() -> eframe::Result {
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             let owner = window::attach(cc);
             let mut shell = Shell::new(ctx, owner);
+            shell.state_root = state::native_root();
             shell.open_paths(std::env::args_os().skip(1).map(PathBuf::from));
             Ok(Box::new(shell))
         }),
@@ -65,6 +67,8 @@ struct Shell {
     path: Option<PathBuf>,
     page: i32,
     history: reading::History,
+    state_root: Option<PathBuf>,
+    rename: Option<(i32, String)>,
     palette: Option<commands::PaletteState>,
     link_page: Option<i32>,
     properties: Option<Result<document::Properties, &'static str>>,
@@ -183,6 +187,8 @@ impl Shell {
             path: None,
             page: 0,
             history: Default::default(),
+            state_root: None,
+            rename: None,
             palette: None,
             link_page: None,
             properties: None,
@@ -381,6 +387,7 @@ impl Shell {
                                     ("Full screen / present", "F11 / Ctrl+L"),
                                     ("Select text / copy", "Drag over text / Ctrl+C"),
                                     ("Bookmark", "Ctrl+B"),
+                                    ("Rename bookmark", "F2"),
                                     ("Turn page", "Left / Right"),
                                     ("First / last", "Home / End"),
                                     ("Zoom", "Ctrl++ / Ctrl+-"),
@@ -401,11 +408,9 @@ impl Shell {
         }
         if let Some(msg) = self.notice.as_ref() {
             let mut shown = true;
-            Window::new("Window unavailable")
-                .open(&mut shown)
-                .show(ctx, |ui| {
-                    ui.label(msg);
-                });
+            Window::new("Rune").open(&mut shown).show(ctx, |ui| {
+                ui.label(msg);
+            });
             if !shown {
                 self.notice = None
             }
@@ -447,7 +452,7 @@ impl eframe::App for Shell {
             ui,
             loaded,
             !self.side.hidden,
-            self.side.bookmarks.contains(&self.page),
+            self.side.bookmarks.contains_key(&self.page),
             &self.editor,
             self.single_page,
             self.night,
@@ -456,6 +461,10 @@ impl eframe::App for Shell {
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
+        }
+        if self.rename.is_some() {
+            action = None;
+            self.bookmark_dialog(&ctx);
         }
         if action == Some(Action::Commands) && !self.editor.blocked() && self.dialog.is_none() {
             self.palette.get_or_insert_with(Default::default);
@@ -636,8 +645,15 @@ impl eframe::App for Shell {
                 self.side.jump = true;
             }
             Some(Action::Bookmark) => {
-                if !self.side.bookmarks.insert(self.page) {
-                    self.side.bookmarks.remove(&self.page);
+                self.set_bookmark(
+                    self.page,
+                    (!self.side.bookmarks.contains_key(&self.page)).then(String::new),
+                );
+            }
+            Some(Action::Rename) => {
+                if let Some(name) = self.side.bookmarks.get(&self.page) {
+                    self.rename = Some((self.page, name.clone()));
+                    ctx.request_repaint();
                 }
             }
             _ => {}
@@ -660,7 +676,7 @@ impl eframe::App for Shell {
             label(&p, canvas.center(), "Opening document…", 14., muted);
             return;
         }
-        if self.palette.is_none() {
+        if self.palette.is_none() && self.rename.is_none() {
             self.tool_actions(&ctx, action);
         }
         self.reading(ui, t, canvas, action);

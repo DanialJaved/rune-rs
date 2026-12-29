@@ -508,8 +508,35 @@ pub(super) fn reading_flow() {
     r.settle();
     assert!((fraction(&r) - prior).length() < 0.003);
     r.press(Key::Num0, Modifiers::CTRL);
+    r.app.state_root = Some(PathBuf::from(format!(
+        "target/state-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
     r.press(Key::B, Modifiers::CTRL);
-    assert!(r.app.side.bookmarks.contains(&1));
+    assert!(r.app.side.bookmarks.contains_key(&1));
+    r.press(Key::F2, Modifiers::NONE);
+    r.step(vec![Event::Text("Salt marshes".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    r.app.side.bookmarks.clear();
+    r.app.restore_bookmarks();
+    assert_eq!(r.app.side.bookmarks[&1], "Salt marshes");
+    r.app.side.pane = 2;
+    r.settle();
+    r.capture("m13-bookmarks");
+    r.press(Key::F2, Modifiers::NONE);
+    r.step(vec![Event::Text("discard".into())]);
+    r.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(r.app.side.bookmarks[&1], "Salt marshes");
+    r.press(Key::B, Modifiers::CTRL);
+    r.app.restore_bookmarks();
+    assert!(r.app.side.bookmarks.is_empty());
+    r.press(Key::B, Modifiers::CTRL);
+    r.app.side.pane = 1;
+    r.settle();
     assert_eq!(r.app.side.chapters.len(), 4);
     let chapter = pos2(62., 135.);
     r.step(vec![Event::PointerMoved(chapter)]);

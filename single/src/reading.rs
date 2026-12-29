@@ -91,6 +91,7 @@ impl Shell {
                 self.history = Default::default();
                 self.sizes = info.sizes;
                 self.count = self.sizes.len() as i32;
+                self.restore_bookmarks();
                 self.side.chapters = info.chapters;
             }
             Ok(Output::Painted(req, result)) if req.rotation == self.rotation => {
@@ -196,6 +197,14 @@ impl Shell {
             let width = (canvas.width() * 0.21).clamp(164., 212.);
             let panel = Rect::from_min_size(canvas.min, vec2(width, canvas.height()));
             let (select, missing) = self.side.draw(ui, panel, t, self.page, self.count);
+            if let Some((n, remove)) = self.side.bookmark_action.take() {
+                if remove {
+                    self.set_bookmark(n, None);
+                } else if let Some(text) = self.side.bookmarks.get(&n) {
+                    self.rename = Some((n, text.clone()));
+                    ctx.request_repaint();
+                }
+            }
             need = missing;
             if let Some(n) = select {
                 self.page = n;
@@ -216,6 +225,7 @@ impl Shell {
         action = self.controls(ui, t, canvas).or(action);
         let reading = !self.editor.blocked()
             && self.palette.is_none()
+            && self.rename.is_none()
             && !Popup::is_any_open(&ctx)
             && self.dialog.is_none()
             && self.notice.is_none();

@@ -1,10 +1,11 @@
 use super::*;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
 pub struct Sidebar {
     pub pane: usize,
-    pub bookmarks: BTreeSet<i32>,
+    pub bookmarks: BTreeMap<i32, String>,
+    pub bookmark_action: Option<(i32, bool)>,
     pub thumbs: HashMap<i32, Option<TextureHandle>>,
     pub chapters: Vec<document::Chapter>,
     pub jump: bool,
@@ -217,7 +218,11 @@ impl Sidebar {
                     });
             }
             _ => {
-                panel.label(RichText::new("This window only").size(12.).color(t.muted));
+                panel.label(
+                    RichText::new("F2 to rename  ·  Ctrl+B to toggle")
+                        .size(11.)
+                        .color(t.muted),
+                );
                 if self.bookmarks.is_empty() {
                     label(&p, body.center(), "No bookmarks", 13., t.fg);
                     label(
@@ -231,13 +236,33 @@ impl Sidebar {
                 ScrollArea::vertical()
                     .id_salt("marks")
                     .show(&mut panel, |ui| {
-                        for &n in &self.bookmarks {
-                            if ui
-                                .selectable_label(page == n, format!("Page {}", n + 1))
-                                .clicked()
-                            {
-                                select = Some(n)
+                        for (&n, name) in &self.bookmarks {
+                            let title = if name.is_empty() {
+                                format!("Page {}", n + 1)
+                            } else {
+                                format!("{}   {name}", n + 1)
+                            };
+                            let response = ui.add(
+                                Button::selectable(page == n, title)
+                                    .wrap()
+                                    .min_size(vec2(ui.available_width(), 30.)),
+                            );
+                            if response.clicked() {
+                                select = Some(n);
                             }
+                            if response.double_clicked() {
+                                self.bookmark_action = Some((n, false));
+                            }
+                            response.context_menu(|ui| {
+                                for (label, remove) in
+                                    [("Rename…", false), ("Remove bookmark", true)]
+                                {
+                                    if ui.button(label).clicked() {
+                                        self.bookmark_action = Some((n, remove));
+                                        ui.close();
+                                    }
+                                }
+                            });
                         }
                     });
             }

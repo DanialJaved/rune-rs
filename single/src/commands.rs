@@ -57,6 +57,12 @@ impl Shell {
                     !self.history.forward.is_empty(),
                 ),
                 ("Undo", "Ctrl+Z", Undo, self.editor.can_undo()),
+                (
+                    "Rename bookmark",
+                    "F2",
+                    Rename,
+                    self.side.bookmarks.contains_key(&self.page),
+                ),
                 ("Redo", "Ctrl+Y", Redo, self.editor.can_redo()),
                 ("Delete annotation", "Del", Delete, self.editor.deletable()),
             ] {
