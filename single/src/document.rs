@@ -46,7 +46,16 @@ pub struct Hit {
     pub start: usize,
     pub end: usize,
 }
+#[derive(Clone, Copy, PartialEq)]
+pub struct FieldScan {
+    pub page: i32,
+    pub step: i32,
+    pub count: i32,
+    pub remaining: i32,
+    pub rotation: i32,
+}
 pub enum Job {
+    Scan(FieldScan),
     Preview(PathBuf),
     Properties,
     Export(Export),
@@ -62,6 +71,7 @@ pub enum Job {
     },
 }
 pub enum Output {
+    Scanned(FieldScan, FieldScan, Option<Field>),
     Preview(PathBuf, Option<Raster>),
     Properties(Result<Properties, &'static str>),
     Exported(Export, Result<[usize; 2], &'static str>),
@@ -180,6 +190,32 @@ impl Pdf {
             Job::Preview(path) => {
                 let image = self.preview(&path).ok();
                 Ok(Output::Preview(path, image))
+            }
+            Job::Scan(start) => {
+                let mut scan = start;
+                for _ in 0..scan.remaining.min(8) {
+                    scan.page = (scan.page + scan.step).rem_euclid(scan.count);
+                    scan.remaining -= 1;
+                    let Ok(page) = self.page_handle(self.doc, scan.page) else {
+                        continue;
+                    };
+                    let Ok(Some(form)) = self.form(self.doc, page.0, scan.page) else {
+                        continue;
+                    };
+                    let Ok(fields) = form.fields(scan.rotation) else {
+                        continue;
+                    };
+                    let mut editable = fields.into_iter().filter(|f| !f.locked);
+                    let field = if scan.step < 0 {
+                        editable.next_back()
+                    } else {
+                        editable.next()
+                    };
+                    if field.is_some() {
+                        return Ok(Output::Scanned(start, scan, field));
+                    }
+                }
+                Ok(Output::Scanned(start, scan, None))
             }
             Job::Properties => Ok(Output::Properties(self.properties())),
             Job::Export(export) => {

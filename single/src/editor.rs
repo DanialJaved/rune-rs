@@ -69,6 +69,8 @@ pub struct Editor {
     stroke: Option<(i32, Vec<[f32; 2]>)>,
     draft: Option<Draft>,
     field: Option<FieldDraft>,
+    pub scan: Option<document::FieldScan>,
+    pub destination: Option<(i32, document::Field)>,
     pub field_focus: Option<(i32, i32)>,
     field_area: Option<Rect>,
     confirm: bool,

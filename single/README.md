@@ -36,11 +36,11 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
-## M24–28 interactive forms
+## M24–29 interactive forms
 
 With the Hand tool, click a blue outlined field. Choose an option or enter text and use Apply or Ctrl+Enter. Esc cancels. Checkboxes toggle directly. Ctrl+Z and Ctrl+Y work after applying. Save As checks field values, selections and widget geometry on edited pages in the reopened copy. Field outlines are reader controls and stay out of exported images.
 
-With Hand active and search closed, use F6 or Shift+F6 to cycle through editable fields on the current page in PDF annotation order. Press Enter to edit or toggle the outlined field. Use Up and Down to choose a list or dropdown option, then Ctrl+Enter to apply. Esc cancels the dialog. Turn pages with the usual reading keys.
+With Hand active and search closed, use F6 or Shift+F6 to cycle through editable fields in PDF annotation order. Navigation wraps through the document and skips unreadable pages. Esc stops a scan. Press Enter to edit or toggle the outlined field. Use Up and Down to choose a list or dropdown option, then Ctrl+Enter to apply. Esc cancels the dialog. Turn pages with the usual reading keys.
 
 Single-line text opens over the field when it fits. Press Enter in the text box to apply. Multiline fields, rotated views and tight spaces use a centred dialog. The editor uses a temporary display font. Check the PDF rendering after applying.
 

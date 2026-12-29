@@ -80,6 +80,11 @@ impl Shell {
                     );
                 }
             }
+            Ok(Output::Scanned(start, scan, field)) if self.editor.scan == Some(start) => {
+                self.editor.scan = (field.is_none() && scan.remaining > 0).then_some(scan);
+                self.editor.destination = field.map(|f| (scan.page, f));
+                ctx.request_repaint();
+            }
             Ok(Output::Properties(props)) => self.properties = Some(props),
             Ok(Output::Exported(export, result)) => {
                 self.editor.exported(export, result);
@@ -453,6 +458,24 @@ impl Shell {
                 }
             }
         }
+        let hand = ui.interact(view, ui.scope_id().with("hand"), Sense::click_and_drag());
+        let forms = self.editor.tool == editor::Tool::Read
+            && !self.find.select_mode
+            && self.find.mode.is_none();
+        if !forms || hand.clicked() || hand.drag_started() || self.page != old || key(Key::Escape) {
+            self.editor.field_focus = None;
+            self.editor.scan = None;
+            self.editor.destination = None;
+        }
+        if !keyboard || self.editor.busy() || action.is_some() || wheel != Vec2::ZERO || changed {
+            self.editor.scan = None;
+            self.editor.destination = None;
+        }
+        let mut target = self.editor.destination.take();
+        if let Some((page, _)) = &target {
+            self.page = *page;
+            jump = true;
+        }
         let (origin, span, width) = self.scroll_limits(view);
         if jump {
             self.scroll = self.layout.jump(self.page as usize, view.height());
@@ -494,16 +517,11 @@ impl Shell {
                 self.find.target = None;
             }
         }
-        let hand = ui.interact(view, ui.scope_id().with("hand"), Sense::click_and_drag());
-        let forms = self.editor.tool == editor::Tool::Read
-            && !self.find.select_mode
-            && self.find.mode.is_none();
-        if !forms || hand.clicked() || hand.drag_started() || self.page != old || key(Key::Escape) {
-            self.editor.field_focus = None;
-        }
         if keyboard
             && forms
             && !self.editor.busy()
+            && target.is_none()
+            && self.editor.scan.is_none()
             && action.is_none()
             && let Some(Some(sheet)) = self.pages.get(&self.page)
         {
@@ -514,28 +532,24 @@ impl Shell {
                 .map(|(_, i)| i);
             let back = ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F6));
             if back || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
-                let mut fields = sheet
-                    .fields
-                    .iter()
-                    .filter(|a| !a.locked)
-                    .collect::<Vec<_>>();
-                if back {
-                    fields.reverse();
-                }
-                if let Some(field) = fields
-                    .iter()
-                    .find(|f| focus.is_none_or(|i| if back { f.index < i } else { f.index > i }))
-                    .or(fields.first())
-                {
-                    self.editor.field_focus = Some((self.page, field.index));
-                    let [a, b, c, d] = field.bounds;
-                    let page = &self.layout.pages[self.page as usize];
-                    if page.row_size.y > view.height() {
-                        self.scroll =
-                            page.top + ((b + d) * 0.5 * page.size.y - view.height() * 0.5) as f64;
-                    }
-                    self.pan = page.offset + ((a + c) * 0.5 - 0.5) * page.size.x;
-                    ctx.request_repaint();
+                let mut fields = sheet.fields.iter().filter(|f| {
+                    !f.locked && focus.is_none_or(|i| if back { f.index < i } else { f.index > i })
+                });
+                let field = if back {
+                    fields.next_back()
+                } else {
+                    fields.next()
+                };
+                if let Some(field) = field {
+                    target = Some((self.page, field.clone()));
+                } else {
+                    self.editor.scan = Some(document::FieldScan {
+                        page: self.page,
+                        step: if back { -1 } else { 1 },
+                        remaining: self.count,
+                        count: self.count,
+                        rotation: self.rotation,
+                    });
                 }
             } else if let Some(field) = sheet
                 .fields
@@ -546,6 +560,16 @@ impl Shell {
                 self.editor.activate_field(self.page, field);
                 ctx.request_repaint();
             }
+        }
+        if let Some((n, field)) = target {
+            self.editor.field_focus = Some((n, field.index));
+            let [a, b, c, d] = field.bounds;
+            let page = &self.layout.pages[n as usize];
+            if page.row_size.y > view.height() {
+                self.scroll = page.top + ((b + d) * 0.5 * page.size.y - view.height() * 0.5) as f64;
+            }
+            self.pan = page.offset + ((a + c) * 0.5 - 0.5) * page.size.x;
+            ctx.request_repaint();
         }
         let captured = self.annotation_input(&ctx, &hand, view, dpi);
         let mut drag = if captured || self.editor.tool != editor::Tool::Read {
@@ -657,7 +681,8 @@ impl Shell {
             }
         }
         if self.page != old {
-            self.editor.field_focus = None;
+            self.editor.field_focus = self.editor.field_focus.filter(|(n, _)| *n == self.page);
+            self.editor.scan = None;
             self.side.jump = !picked;
             ctx.request_repaint();
         }
@@ -820,6 +845,8 @@ impl Shell {
         if self.reader.idle() {
             if let Some(n) = missing {
                 self.reader.request(Job::Render(self.request(n)));
+            } else if let Some(scan) = self.editor.scan {
+                self.reader.request(Job::Scan(scan));
             } else if let Some(n) = need {
                 self.reader.request(Job::Render(Request {
                     thumbnail: true,
