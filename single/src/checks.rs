@@ -849,6 +849,62 @@ pub(super) fn reading_flow() {
     r.capture("m28-rotated");
     r.press(Key::Escape, Modifiers::NONE);
     assert_eq!(field(&r, 1).value, "Saffron");
+
+    r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
+    assert_eq!(r.app.rotation, 0);
+    let source = PathBuf::from("fixtures/Multiline.pdf");
+    let bytes = std::fs::read(&source).unwrap();
+    let open = |r: &mut TestReader, path| {
+        r.app.path = Some(path);
+        r.app.count = 0;
+        r.app.pages.clear();
+        r.app.layout = Default::default();
+        r.app.side = Default::default();
+        r.app.editor = Default::default();
+        r.settle();
+    };
+    open(&mut r, source.clone());
+    assert!(field(&r, 0).multiline);
+    r.press(Key::F6, Modifiers::NONE);
+    r.press(Key::F6, Modifiers::NONE);
+    assert_eq!(r.app.editor.field_focus, Some((10, 0)));
+    r.press(Key::F6, Modifiers::SHIFT);
+    assert_eq!(r.app.editor.field_focus, Some((0, 0)));
+    r.press(Key::Enter, Modifiers::NONE);
+    r.step(vec![Event::Text("First line".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.editor.blocked());
+    r.step(vec![Event::Text("Second line".into())]);
+    r.settle();
+    r.capture("m30-inline");
+    r.press(Key::Enter, Modifiers::CTRL);
+    let value = |r: &TestReader| field(r, 0).value.replace("\r\n", "\n").replace('\r', "\n");
+    assert_eq!(value(&r), "First line\nSecond line");
+    r.press(Key::Z, Modifiers::CTRL);
+    assert!(value(&r).is_empty());
+    r.press(Key::Y, Modifiers::CTRL);
+    r.click(point(&r, 0));
+    r.step(vec![Event::Text("More notes\n".repeat(25))]);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m30-overflow");
+    r.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(value(&r), "First line\nSecond line");
+    let copy = PathBuf::from(format!(
+        "target/m30-{}.pdf",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    r.app.editor.queue_save(copy.clone());
+    r.settle();
+    assert!(!r.app.editor.dirty());
+    assert_eq!(std::fs::read(source).unwrap(), bytes);
+    open(&mut r, copy);
+    assert_eq!(value(&r), "First line\nSecond line");
+    r.capture("m30-reopened");
 }
 
 impl TestReader {

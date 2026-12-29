@@ -117,7 +117,7 @@ impl Editor {
     }
     pub fn locate_field(&mut self, page: i32, rect: Rect, view: Rect, rotation: i32) {
         let Some(d) = &self.field else { return };
-        if d.page != page || d.field.kind != 6 || d.field.multiline || rotation != 0 {
+        if d.page != page || d.field.kind != 6 || rotation != 0 {
             return;
         }
         let [a, b, c, e] = d.field.bounds;
@@ -125,7 +125,10 @@ impl Editor {
             rect.min + vec2(a, b) * rect.size(),
             rect.min + vec2(c, e) * rect.size(),
         );
-        if view.contains_rect(area) && area.width() >= 96. && area.height() >= 15. {
+        if view.contains_rect(area)
+            && area.width() >= 96.
+            && area.height() >= if d.field.multiline { 60. } else { 15. }
+        {
             self.field_area = Some(area);
         }
     }
@@ -374,7 +377,29 @@ impl Editor {
                         .id(id.with((d.page, d.field.index)))
                         .desired_width(f32::INFINITY)
                         .char_limit(8000);
-                    let response = if let Some(area) = inline {
+                    let response = if d.field.multiline {
+                        let height = inline.map_or_else(
+                            || (screen.height() - 230.).clamp(60., 250.),
+                            |a| a.height(),
+                        );
+                        let width = inline.map_or(ui.available_width(), |a| a.width());
+                        ui.scope(|ui| {
+                            ui.set_width(width);
+                            ScrollArea::vertical()
+                                .id_salt(("field lines", d.page, d.field.index))
+                                .max_height(height)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        edit.desired_rows(2)
+                                            .min_size(vec2(0., height))
+                                            .font(FontId::proportional(16.)),
+                                    )
+                                })
+                                .inner
+                        })
+                        .inner
+                    } else if let Some(area) = inline {
                         ui.add_sized(
                             area.size(),
                             edit.align(Align2::LEFT_CENTER)
