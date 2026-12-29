@@ -43,6 +43,12 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [ ] Insert blank/file, delete, copy/cut/paste across windows, undo and bookmark remapping.
 - [ ] Polish review: home, toolbar affordances, icons, contextual menus, focus/accessibility, feedback, narrow windows, DPI, touch and keyboard. Compare screenshots and timings with WinUI before claiming parity.
 
+- [x] M34 matched blank pages, stable identities through undo and redo, session bookmarks and edited-form verification.
+
+## M34 · 2026-12-29
+
+6ca48f1251352bc14a9b761e2b8dbb18eac73bbe passed fmt, nine tests, debug build and two-process --check-reader with captures (m34-blank.png). Tested Ctrl+K insertion, outline and bookmark shifts, undo/redo and reopened sizes on synthetic copies. Physical context menu unverified. Next priority is the portable beta and rendering stability.
+
 ## Continuity · 2026-12-29
 
 Resumed from M32 (05320f3ea906c5c1f9e703912eadb8f63d53f471). Compared thumbnail moves with read-only WinUI RC3 972140f. Tested M33 code 0fa097f10ba51a3b7d431ba1caf08b3f7519db22 with cargo fmt --check, both build commands, nine passing tests and two independent offscreen processes. Reviewed m33-drop and m33-moved. Confirmed nonadjacent moves, undo/redo, original bytes, reopened page sizes, chapter target and moved annotation. Checkpoint tag rune-single-m33-page-moves includes these notes. Next extend stable page identities for insertion and deletion. Drag autoscroll, touch and the native extraction picker remain open.

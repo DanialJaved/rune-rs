@@ -36,6 +36,10 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M34 blank pages
+
+Right-click a thumbnail and choose Insert blank page after, or use Tools or Ctrl+K for the current page. Rune opens the matching new sheet. Undo and redo retain its identity. Local bookmarks on added sheets last only for this session. Save As writes a new verified PDF. Set CARGO_BUILD_JOBS=1 on memory-constrained systems.
+
 ## M33 page moves
 
 Drag a thumbnail to the blue line between pages. Dragging a checked thumbnail moves the checked pages together in document order. Dragging an unchecked thumbnail moves only that page. Use Ctrl+Z or Ctrl+Y to undo or redo. Search closes after a move. Dragging does not auto-scroll.
