@@ -8,6 +8,7 @@ const COLORS: [u32; 18] = [
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Settings {
+    pub text: document::BoxStyle,
     paints: [Paint; 4],
     theme: ThemePreference,
     pub sidebar: bool,
@@ -21,6 +22,7 @@ pub(super) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            text: Default::default(),
             paints: TOOLS.map(|k| Paint {
                 rgb: match k {
                     Kind::Highlight => [255, 210, 0],
@@ -107,6 +109,7 @@ impl Settings {
                 continue;
             };
             match key {
+                "text" => s.text = document::BoxStyle::decode(value).unwrap_or_default(),
                 "paint" => {
                     let parts = value
                         .split(',')
@@ -155,6 +158,7 @@ impl Settings {
             self.previews,
             self.restore
         );
+        text.push_str(&format!("text={}\n", self.text.encode()));
         for (i, p) in self.paints.iter().enumerate() {
             let [r, g, b] = p.rgb;
             text.push_str(&format!(
@@ -168,6 +172,17 @@ impl Settings {
 }
 
 impl Shell {
+    pub(super) fn remember_text(&mut self, mut style: document::BoxStyle) {
+        style.width = 0;
+        if self.settings.text != style {
+            self.settings.text = style;
+            if let Some(root) = &self.state_root
+                && state::write(&root.join("settings"), &self.settings.encode()).is_err()
+            {
+                self.notice = Some("Text preferences saved for this window only.".into());
+            }
+        }
+    }
     pub(super) fn load_settings(&mut self, ctx: &Context) {
         if let Some(root) = &self.state_root
             && let Ok(text) = std::fs::read_to_string(root.join("settings"))

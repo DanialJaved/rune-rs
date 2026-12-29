@@ -92,6 +92,11 @@ impl Shell {
                     self.side.thumbs.clear();
                     self.find.selection = None;
                 }
+                if result.is_ok()
+                    && let Some(style) = self.editor.submitted_style()
+                {
+                    self.remember_text(style);
+                }
                 self.editor.revised(result);
                 ctx.request_repaint();
             }
@@ -695,7 +700,9 @@ impl Shell {
             editor::Tool::Read => cursor,
             editor::Tool::Inspect => CursorIcon::PointingHand,
             editor::Tool::Erase => CursorIcon::Crosshair,
-            editor::Tool::Draw(document::Kind::Ink | document::Kind::Note) => CursorIcon::Crosshair,
+            editor::Tool::Draw(
+                document::Kind::Ink | document::Kind::Note | document::Kind::Text,
+            ) => CursorIcon::Crosshair,
             _ => CursorIcon::Text,
         });
         self.editor.schedule(&mut self.reader);

@@ -346,9 +346,15 @@ pub fn show(
             item(ui, &mut action, "Undo", "Ctrl+Z", Undo, editor.can_undo());
             item(ui, &mut action, "Redo", "Ctrl+Y", Redo, editor.can_redo());
             ui.separator();
-            for name in ["Text box", "Signature…"] {
-                item(ui, &mut action, name, "", Pending, false);
-            }
+            item(
+                ui,
+                &mut action,
+                "Text box",
+                "Ctrl+7",
+                ToolMode(Tool::Draw(Kind::Text)),
+                loaded,
+            );
+            item(ui, &mut action, "Signature…", "", Pending, false);
             ui.separator();
             item(
                 ui,
@@ -412,6 +418,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::U => Some(ToolMode(Tool::Draw(Kind::Underline))),
         Key::E if modifiers.shift => Some(Export),
         Key::E => Some(ToolMode(Tool::Draw(Kind::Ink))),
+        Key::Num7 => Some(ToolMode(Tool::Draw(Kind::Text))),
         Key::Num6 => Some(ToolMode(Tool::Draw(Kind::Note))),
         Key::F => Some(Find),
         Key::G => Some(Go),

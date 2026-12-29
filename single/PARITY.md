@@ -25,13 +25,14 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M18 edit existing sticky notes in the inspector, undo/redo and verify reopened PDF copies.
 - [x] M19 persistent drawing colours, opacity and pen width for new annotations. Reopened fixture checked at 3× zoom.
 - [x] M20 whole-annotation eraser with hover preview and undo.
-- [ ] Move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
+- [x] M21 Rune RS text stamps with standard fonts, basic styling, editing, movement and width reflow. Verified with synthetic PDF and offscreen pointer checks.
+- [ ] Underline, justification, inline text editing, WinUI stamp import, wider character support, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
 - [ ] Polish review: home, toolbar affordances, icons, contextual menus, focus/accessibility, feedback, narrow windows, DPI, touch and keyboard. Compare screenshots and timings with WinUI before claiming parity.
 
 ## Handoff
 
-M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. M19 adds drawing styles. M20 adds the eraser. Next compare WinUI object selection and implement editable text boxes with movement and resize. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
+M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. M19 adds drawing styles. M20 adds the eraser. M21 adds text stamps with printable ASCII and hard line breaks. Next implement picture stamps with aspect-locked resize, then reusable signatures. Compare WinUI PdfDocument.Stamps.cs and PdfViewer.ObjectSelection.cs. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
 
 At roughly 60–70% context, finish a safe checkpoint and hand off in a fresh Rune Rust project chat with the verified commit, annotated tag, checklist and immediate next steps. Keep only one chat working.

@@ -9,6 +9,7 @@ const GRID: i32 = 100000;
 #[repr(i32)]
 pub enum Kind {
     Note = 1,
+    Text = 13,
     Highlight = 9,
     Underline = 10,
     Strike = 12,
@@ -18,6 +19,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Note => "Note",
+            Self::Text => "Text box",
             Self::Highlight => "Highlight",
             Self::Underline => "Underline",
             Self::Strike => "Strikeout",
@@ -45,6 +47,9 @@ pub struct Mark {
     pub contents: String,
     pub locked: bool,
     pub rgba: Option<[u8; 4]>,
+    pub style: Option<BoxStyle>,
+    pub anchor: Pt,
+    pub line_end: Pt,
     pub ink_width: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +58,7 @@ pub enum Change {
     Ink(Vec<Pt>, Paint),
     Note(Pt, String),
     EditNote(i32, String),
+    Text(Option<i32>, Pt, String, BoxStyle),
     Delete(i32, Kind),
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -62,13 +68,13 @@ pub struct Edit {
     pub change: Change,
 }
 
-pub(super) struct Owned(pub(super) Handle, unsafe extern "C" fn(Handle));
+pub(super) struct Owned(pub(super) Handle, pub(super) unsafe extern "C" fn(Handle));
 impl Drop for Owned {
     fn drop(&mut self) {
         unsafe { (self.1)(self.0) }
     }
 }
-fn required(ok: i32) -> ResultOf<()> {
+pub(super) fn required(ok: i32) -> ResultOf<()> {
     if ok == 0 {
         Err("PDFium rejected this annotation.")
     } else {
@@ -216,7 +222,15 @@ impl Pdf {
                     continue;
                 }
                 let _guard = Owned(h, close);
+                let mut style = None;
                 let kind = match subtype(h) {
+                    13 => {
+                        style = self.box_style(h)?;
+                        if style.is_none() {
+                            continue;
+                        }
+                        Kind::Text
+                    }
                     1 => Kind::Note,
                     9 => Kind::Highlight,
                     10 => Kind::Underline,
@@ -246,6 +260,13 @@ impl Pdf {
                 let ink_width = (kind == Kind::Ink && border(h, &mut rx, &mut ry, &mut width) != 0)
                     .then_some(width);
                 out.push(Mark {
+                    anchor: [x, y],
+                    line_end: if style.is_some() {
+                        point(r[2], r[1])?
+                    } else {
+                        [u, v]
+                    },
+                    style,
                     rgba,
                     ink_width,
                     index,
@@ -258,9 +279,9 @@ impl Pdf {
             Ok(out)
         }
     }
-    fn set_note(&self, h: Handle, text: &str) -> ResultOf<()> {
+    pub(super) fn set_note(&self, h: Handle, text: &str) -> ResultOf<()> {
         if text.contains('\0') || text.trim().is_empty() || text.chars().count() > 8000 {
-            return Err("Invalid note text.");
+            return Err("Invalid annotation text.");
         }
         let lib = &self.lib;
         unsafe {
@@ -327,6 +348,24 @@ impl Pdf {
                 Change::Markup(k, ..) => *k,
                 Change::Ink(..) => Kind::Ink,
                 Change::Note(..) => Kind::Note,
+                Change::Text(index, ..) => {
+                    if let Some(index) = index {
+                        if !self
+                            .marks(p, edit.rotation)?
+                            .iter()
+                            .any(|m| m.index == *index && m.kind == Kind::Text && !m.locked)
+                        {
+                            return Err("Text box unavailable or locked.");
+                        }
+                        let remove = api!(
+                            lib,
+                            FPDFPage_RemoveAnnot,
+                            unsafe extern "C" fn(Handle, i32) -> i32
+                        );
+                        required(remove(p, *index))?;
+                    }
+                    Kind::Text
+                }
             };
             let create = api!(
                 lib,
@@ -359,8 +398,18 @@ impl Pdf {
                 _ => [255, 191, 35, 255],
             }
             .map(u32::from);
-            required(set_color(h, 0, red, green, blue, alpha))?;
             required(flags(h, 4))?;
+            if let Change::Text(_, pos, text, style) = &edit.change {
+                return self.attach_text(
+                    doc,
+                    h,
+                    point(*pos)?,
+                    [point([0., 0.])?, point([1., 1.])?],
+                    text,
+                    *style,
+                );
+            }
+            required(set_color(h, 0, red, green, blue, alpha))?;
             let mut bounds = [f32::MAX, f32::MIN, f32::MIN, f32::MAX];
             let mut include = |[x, y]: Pt| {
                 bounds[0] = bounds[0].min(x);
@@ -424,7 +473,7 @@ impl Pdf {
                     include([x + 10., y + 10.]);
                     self.set_note(h, text)?;
                 }
-                Change::Delete(..) | Change::EditNote(..) => unreachable!(),
+                Change::Text(..) | Change::Delete(..) | Change::EditNote(..) => unreachable!(),
             }
             required(set_rect(h, bounds.as_ptr()))
         }
@@ -530,6 +579,7 @@ impl Pdf {
                             || x.contents != y.contents
                             || x.rgba != y.rgba
                             || x.ink_width != y.ink_width
+                            || x.style != y.style
                             || x.bounds
                                 .iter()
                                 .zip(y.bounds)
@@ -729,6 +779,57 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     assert_eq!(pdf.render(&req).unwrap().marks.len(), 4);
     pdf.revise(&[]).unwrap();
     assert_eq!(pdf.render(&req).unwrap().marks.len(), 5);
+    pdf.open(&source).unwrap();
+    let style = BoxStyle {
+        rgb: [220, 30, 40],
+        family: 1,
+        italic: true,
+        bold: true,
+        align: 2,
+        width: 95,
+        ..Default::default()
+    };
+    let stamp = |index, words: &str| Edit {
+        page: 0,
+        rotation: 0,
+        change: Change::Text(index, [0.25, 0.65], words.into(), style),
+    };
+    let words = "Low tide and high tide\nNext day";
+    pdf.revise(&[stamp(None, words)]).unwrap();
+    let stamped = copy.with_extension("text.pdf");
+    pdf.save_copy(&stamped).unwrap();
+    let raster = pdf
+        .render(&Request {
+            path: stamped.clone(),
+            ..req.clone()
+        })
+        .unwrap();
+    let m = &raster.marks[0];
+    assert_eq!(m.style, Some(style));
+    assert_eq!(m.contents, words);
+    assert!(m.bounds[3] - m.bounds[1] > 0.05);
+    assert!(
+        raster
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| p[0] > 180 && p[1] < 80 && p[2] < 80)
+            .count()
+            > 40
+    );
+    assert!(pdf.revise(&[stamp(Some(0), "海")]).is_err());
+    pdf.revise(&[stamp(Some(0), "Later")]).unwrap();
+    let edited = copy.with_extension("restyled.pdf");
+    pdf.save_copy(&edited).unwrap();
+    let after = pdf
+        .render(&Request {
+            path: edited,
+            ..req.clone()
+        })
+        .unwrap();
+    assert_eq!(after.marks.len(), 1);
+    assert_eq!(after.marks[0].contents, "Later");
+    assert!(after.marks[0].bounds[3] < m.bounds[3]);
+    assert_eq!(std::fs::read(&source).unwrap(), original);
     pdf.open(&source).unwrap();
     assert!(
         pdf.render(&Request {

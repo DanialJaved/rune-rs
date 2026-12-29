@@ -736,6 +736,13 @@ impl TestReader {
         self.step(vec![mouse(pt, false)]);
         self.settle();
     }
+    fn drag_mark(&mut self, a: Pos2, b: Pos2) {
+        self.step(vec![Event::PointerMoved(a)]);
+        self.step(vec![mouse(a, true)]);
+        self.step(vec![Event::PointerMoved(b)]);
+        self.step(vec![mouse(b, false)]);
+        self.settle();
+    }
     fn markup_flow(&mut self) {
         use document::Kind;
         let original = self.app.path.clone().unwrap();
@@ -829,6 +836,62 @@ impl TestReader {
         self.press(Key::Z, Modifiers::CTRL);
         self.press(Key::Escape, Modifiers::NONE);
         assert_eq!(self.app.editor.tool, editor::Tool::Read);
+        self.press(Key::Num7, Modifiers::CTRL);
+        let point = pos2(511., 395.);
+        self.click(point);
+        assert!(self.app.editor.blocked());
+        self.step(vec![Event::Text("High tide at noon".into())]);
+        self.settle();
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        self.capture("m21-editor");
+        self.press(Key::Enter, Modifiers::CTRL);
+        let text = |r: &Self| r.app.pages[&0].as_ref().unwrap().marks[3].clone();
+        assert_eq!(text(self).contents, "High tide at noon");
+        self.app.editor.tool = editor::Tool::Inspect;
+        self.click(point + vec2(5., 4.));
+        self.settle();
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        self.capture("m21-text");
+        let initial = text(self);
+        let start = point + vec2(8., 4.);
+        self.drag_mark(start, start + vec2(50., 30.));
+        let moved = text(self);
+        assert!(moved.anchor[0] > initial.anchor[0] && moved.anchor[1] > initial.anchor[1]);
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(initial, text(self));
+        self.click(start);
+        let page = self.app.layout.pages[0].size;
+        let handle = point
+            + vec2(
+                page.x * (initial.bounds[2] - initial.bounds[0]) + 8.,
+                page.y * (initial.bounds[3] - initial.bounds[1]) * 0.5,
+            );
+        self.drag_mark(handle, point + vec2(50., 5.));
+        let wrapped = text(self);
+        assert!(wrapped.style.unwrap().width > 0 && wrapped.bounds[3] > initial.bounds[3]);
+        self.capture("m21-wrapped");
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(initial, text(self));
+        self.click(start);
+        self.settle();
+        assert!(self.app.editor.deletable());
+        self.click(pos2(65., 185.));
+        assert!(self.app.editor.blocked());
+        self.press(Key::A, Modifiers::COMMAND);
+        self.step(vec![Event::Text("Low tide".into())]);
+        self.press(Key::Enter, Modifiers::CTRL);
+        assert_eq!(text(self).contents, "Low tide");
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(text(self).contents, "High tide at noon");
+        self.press(Key::Y, Modifiers::CTRL);
+        assert_eq!(text(self).contents, "Low tide");
+        self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::Escape, Modifiers::NONE);
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         if cfg!(test) {
             command.args(["--exact", "checks::reading_flow", "--nocapture"]);

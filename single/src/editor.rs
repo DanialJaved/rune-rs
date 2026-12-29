@@ -30,7 +30,13 @@ struct History {
     edits: Vec<Edit>,
     redo: Vec<Edit>,
 }
+struct StampDrag {
+    start: Pos2,
+    resize: bool,
+    preview: Rect,
+}
 struct Draft {
+    style: Option<document::BoxStyle>,
     page: i32,
     original: Option<(i32, String)>,
     position: [f32; 2],
@@ -48,6 +54,7 @@ pub struct Editor {
     export: Option<document::Export>,
     export_size: Option<u32>,
     running: bool,
+    drag: Option<StampDrag>,
     selected: Option<(i32, Mark)>,
     stroke: Option<(i32, Vec<[f32; 2]>)>,
     draft: Option<Draft>,
@@ -59,6 +66,7 @@ pub struct Editor {
 impl Editor {
     pub fn clear_position(&mut self) {
         self.selected = None;
+        self.drag = None;
         self.stroke = None;
     }
     pub fn can_undo(&self) -> bool {
@@ -115,13 +123,16 @@ impl Editor {
             Err(e) => e.into(),
         });
     }
+    pub fn submitted_style(&self) -> Option<document::BoxStyle> {
+        self.draft.as_ref()?.style
+    }
     pub fn revised(&mut self, result: Result<(), &'static str>) {
         self.running = false;
         if let Some(h) = self.pending.take() {
             match result {
                 Ok(()) => {
                     self.history = h;
-                    self.selected = None;
+                    self.clear_position();
                     self.draft = None
                 }
                 Err(s) => self.message = Some(s.into()),
@@ -248,7 +259,35 @@ impl Editor {
             let (mut ok, mut cancel) = (false, false);
             Modal::new(Id::unique("note")).show(ctx, |ui| {
                 let editing = draft.original.is_some();
-                ui.heading(if editing { "Edit note" } else { "Add note" });
+                let is_box = draft.style.is_some();
+                ui.heading(match (is_box, editing) {
+                    (true, true) => "Edit text box",
+                    (true, false) => "Add text box",
+                    (false, true) => "Edit note",
+                    _ => "Add note",
+                });
+                if let Some(s) = &mut draft.style {
+                    ui.horizontal(|ui| {
+                        for (i, name) in ["Helvetica", "Times", "Courier"].into_iter().enumerate() {
+                            ui.selectable_value(&mut s.family, i as u8, name);
+                        }
+                        ui.add(DragValue::new(&mut s.size).range(6..=96).suffix(" pt"));
+                        ui.color_edit_button_srgb(&mut s.rgb);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.toggle_value(&mut s.bold, RichText::new("B").strong());
+                        ui.toggle_value(&mut s.italic, RichText::new("I").italics());
+                        ui.separator();
+                        for (i, name) in ["Left", "Centre", "Right"].into_iter().enumerate() {
+                            ui.selectable_value(&mut s.align, i as u8, name);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Wrap width");
+                        ui.add(DragValue::new(&mut s.width).range(0..=65535).suffix(" pt"));
+                        ui.weak("0 for automatic");
+                    });
+                }
 
                 let field = ui.add(
                     TextEdit::multiline(&mut draft.text)
@@ -261,16 +300,32 @@ impl Editor {
                     field.request_focus();
                     draft.focus = false;
                 }
-                let valid = !draft.text.trim().is_empty()
-                    && draft
-                        .original
-                        .as_ref()
-                        .is_none_or(|(_, s)| s.trim() != draft.text.trim());
+                let supported = !is_box || document::BoxStyle::accepts(&draft.text);
+                if !supported {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        "Use printable ASCII and line breaks only.",
+                    );
+                }
+                let valid = supported
+                    && !draft.text.trim().is_empty()
+                    && (is_box
+                        || draft
+                            .original
+                            .as_ref()
+                            .is_none_or(|(_, s)| s.trim() != draft.text.trim()));
+
                 ui.horizontal(|ui| {
                     ok = ui
                         .add_enabled(
                             valid,
-                            Button::new(if editing { "Apply changes" } else { "Add note" }),
+                            Button::new(if editing {
+                                "Apply changes"
+                            } else if is_box {
+                                "Add text box"
+                            } else {
+                                "Add note"
+                            }),
                         )
                         .clicked();
                     cancel = ui.button("Cancel").clicked()
@@ -282,9 +337,20 @@ impl Editor {
                 let edit = (
                     draft.page,
                     draft.rotation,
-                    match &draft.original {
-                        Some((index, _)) => Change::EditNote(*index, draft.text.trim().to_owned()),
-                        None => Change::Note(draft.position, draft.text.trim().to_owned()),
+                    if let Some(style) = draft.style {
+                        Change::Text(
+                            draft.original.as_ref().map(|o| o.0),
+                            draft.position,
+                            draft.text.trim().to_owned(),
+                            style,
+                        )
+                    } else {
+                        match &draft.original {
+                            Some((index, _)) => {
+                                Change::EditNote(*index, draft.text.trim().to_owned())
+                            }
+                            None => Change::Note(draft.position, draft.text.trim().to_owned()),
+                        }
                     },
                 );
                 self.add(edit.0, edit.1, edit.2);
@@ -449,8 +515,7 @@ impl Shell {
                 } else {
                     tool
                 };
-                self.editor.selected = None;
-                self.editor.stroke = None;
+                self.editor.clear_position();
                 self.find.select_mode = false;
                 if let Some(kind) = tool.markup() {
                     self.markup(kind)
@@ -506,6 +571,62 @@ impl Shell {
                 (s.is_some() && r.contains(pt)).then_some((n, r))
             })
         };
+        if tool == Tool::Inspect
+            && let Some((n, m)) = &self.editor.selected
+            && let Some(mut style) = m.style
+            && !m.locked
+        {
+            let n = *n;
+            let r = self.layout.pages[n as usize].rect(view, self.scroll, self.pan, dpi);
+            let initial = box_rect(r, m);
+            let anchor = project(r, m.anchor);
+            let end = project(r, m.line_end);
+            let axis = (end - anchor).normalized();
+            let handle = initial.center() + (end - anchor) * 0.5 + axis * 8.;
+            if hand.drag_started()
+                && let Some(start) = ctx.input(|i| i.pointer.press_origin())
+            {
+                let resize = start.distance(handle) <= 7.;
+                if resize || initial.contains(start) {
+                    self.editor.drag = Some(StampDrag {
+                        start,
+                        resize,
+                        preview: initial,
+                    })
+                }
+            }
+            if let Some(drag) = &mut self.editor.drag {
+                let delta =
+                    ctx.input(|i| i.pointer.latest_pos()).unwrap_or(drag.start) - drag.start;
+                let mut pos = m.anchor;
+                if drag.resize {
+                    let page_width = self.sizes[n as usize][(self.rotation % 2) as usize];
+                    let scale = r.width() / page_width;
+                    let width = ((anchor.distance(end) + delta.dot(axis)) / scale)
+                        .round()
+                        .clamp(12., 65535.);
+                    style.width = width as u16;
+                    let opposite = initial.center() * 2. - end.to_vec2();
+                    drag.preview = Rect::from_two_pos(opposite, anchor + axis * width * scale);
+                } else {
+                    let min = r.min - initial.min;
+                    let shift = delta.clamp(min, (r.max - initial.max).max(min));
+                    drag.preview = initial.translate(shift);
+                    pos = local(r, anchor + shift);
+                }
+                if hand.drag_stopped() {
+                    let change = Change::Text(Some(m.index), pos, m.contents.clone(), style);
+                    self.editor.drag = None;
+                    if delta.length() > 1. {
+                        self.editor.add(n, self.rotation, change);
+                    }
+                } else if !ctx.input(|i| i.pointer.primary_down()) {
+                    self.editor.drag = None;
+                }
+                ctx.request_repaint();
+                return true;
+            }
+        }
         if hand.clicked()
             && let Some(pt) = hand.interact_pointer_pos()
         {
@@ -526,9 +647,10 @@ impl Shell {
                             }
                         }
                     }
-                    Tool::Draw(Kind::Note) => {
+                    Tool::Draw(k @ (Kind::Note | Kind::Text)) => {
                         self.editor.draft = Some(Draft {
                             page: n,
+                            style: (k == Kind::Text).then_some(self.settings.text),
                             original: None,
                             position: local(r, pt),
                             rotation: self.rotation,
@@ -605,8 +727,18 @@ impl Shell {
         if let Some((page, m)) = &self.editor.selected
             && *page == n
         {
+            let preview = self
+                .editor
+                .drag
+                .as_ref()
+                .map_or_else(|| box_rect(r, m), |d| d.preview);
+            if m.style.is_some() && !m.locked {
+                let axis = (project(r, m.line_end) - project(r, m.anchor)).normalized();
+                let handle = preview.center() + axis * preview.size() * 0.5 + axis * 8.;
+                p.circle_filled(handle, 5., Color32::from_rgb(44, 129, 239));
+            }
             p.rect_stroke(
-                box_rect(r, m).expand(3.),
+                preview.expand(3.),
                 2,
                 Stroke::new(1.5, Color32::from_rgb(44, 129, 239)),
                 StrokeKind::Middle,
@@ -631,15 +763,27 @@ impl Shell {
                         ui.label(&m.contents);
                     });
                 }
-                if m.kind == Kind::Note && !m.locked && self.editor.deletable() {
+                if m.style.is_some() && !m.locked {
+                    ui.weak("Drag text to move. Drag the dot to wrap.");
+                }
+                if matches!(m.kind, Kind::Note | Kind::Text) && !m.locked && self.editor.deletable()
+                {
                     if m.contents.chars().count() > 8000 {
-                        ui.weak("Notes over 8,000 characters are read-only.");
-                    } else if ui.button("Edit note").clicked() {
+                        ui.weak("Over 8,000 characters. Editing unavailable.");
+                    } else if ui
+                        .button(if m.style.is_some() {
+                            "Edit text box"
+                        } else {
+                            "Edit note"
+                        })
+                        .clicked()
+                    {
                         self.editor.draft = Some(Draft {
                             page: n,
                             rotation: self.rotation,
                             original: Some((m.index, m.contents.clone())),
-                            position: [0.; 2],
+                            style: m.style,
+                            position: m.anchor,
                             text: m.contents.clone(),
                             focus: true,
                         });

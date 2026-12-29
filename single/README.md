@@ -54,12 +54,14 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Choose Highlight (Ctrl+H), Underline (Ctrl+U) or Strikeout, then drag over text on one page. Choosing a markup tool with text already selected applies it immediately.
 - Tools → Annotation styles saves separate colour and opacity choices for Pen, Highlight, Underline and Strikeout. Pen width ranges from 1 to 12 PDF points. Changes apply to new marks. Reset tool restores one default. Notes keep their fixed colour.
 - Choose Pen (Ctrl+E) and draw. Each stroke is a separate PDF ink annotation.
+- Choose Text box (Ctrl+7), click the page, type and press Ctrl+Enter. Use printable ASCII and line breaks. Choose Helvetica, Times or Courier, size, bold, italic, colour and alignment. Rune remembers these preferences for new boxes. Width is in PDF points and zero keeps hard line breaks only. Long words stay intact. Text follows the PDF axes.
+- Use Select annotation on a Rune RS text box to edit it. Drag the selected text to move it or drag the blue dot to change wrapping width. Changes rebuild the stamp at the front of the stack. Other applications' stamps are left alone.
 - Choose Note (Ctrl+6), click a page, enter a comment and press Ctrl+Enter.
 - Tools → Eraser outlines the topmost supported mark in red. Click to remove that whole annotation. Grey outlines indicate locked marks. Choose Eraser again or press Esc to return to reading.
 - Choose Select annotation and click a mark to inspect it. For an unlocked sticky note, choose Edit note, change the text and press Ctrl+Enter or Apply changes. Esc cancels. Notes longer than 8,000 characters cannot be edited. Delete removes a supported, unlocked mark. Ctrl+Z undoes an edit and Ctrl+Y redoes it. History is local to that window.
 - File → Save as (Ctrl+Shift+S or Ctrl+S) writes a new PDF. Choose an unused filename. The source remains open. To continue from the saved copy, open it in a separate window.
 
-PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Free text boxes and signatures remain disabled.
+PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Save As compares text stamp style too. Signatures remain disabled.
 
 ## Development
 
@@ -83,7 +85,7 @@ if ($LASTEXITCODE) { throw "Offscreen reader check failed" }
 
 ## Handoff after M04
 
-M02 passed live Windows Open, Save As, minimize, maximize, restore and close checks. M03 passed live reading mode checks. M04 uses the offscreen executable check for export options, cancellation, rotated PNGs with and without ink, night mode, overwrite refusal and unsaved state. It supplies paths directly. The PNG picker still needs a live check. Keep any live tests on the secondary monitor. Print, text boxes and signatures remain disabled.
+M02 passed live Windows Open, Save As, minimize, maximize, restore and close checks. M03 passed live reading mode checks. M04 uses the offscreen executable check for export options, cancellation, rotated PNGs with and without ink, night mode, overwrite refusal and unsaved state. It supplies paths directly. The PNG picker still needs a live check. Keep any live tests on the secondary monitor. Print and signatures remain disabled.
 
 ## Local milestones
 
