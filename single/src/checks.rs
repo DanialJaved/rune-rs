@@ -276,6 +276,41 @@ pub(super) fn reading_flow() {
     assert_eq!(r.app.page, 1);
     assert!(r.app.pages.contains_key(&0) && r.app.pages.contains_key(&1));
     r.capture("continuous");
+    let position = r.app.scroll;
+    r.press(Key::I, Modifiers::CTRL);
+    assert!(r.app.night && r.app.scroll == position);
+    r.press(Key::Num1, Modifiers::CTRL);
+    assert!(r.app.single_page);
+    assert_eq!(r.app.pages.len(), 1);
+    assert!(r.app.pages[&1].is_some());
+    r.capture("single-night");
+    let flick = || {
+        vec![
+            Event::PointerMoved(pos2(500., 350.)),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Trackpad,
+                delta: vec2(0., -60.),
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    };
+    r.step(flick());
+    r.step(flick());
+    r.settle();
+    assert_eq!(r.app.page, 2);
+    r.press(Key::Home, Modifiers::NONE);
+    r.press(Key::Num2, Modifiers::CTRL);
+    let top = r.app.scroll;
+    r.press(Key::ArrowDown, Modifiers::NONE);
+    assert!(r.app.scroll > top && r.app.page == 0);
+    r.press(Key::Num0, Modifiers::CTRL);
+    r.press(Key::PageDown, Modifiers::NONE);
+    r.press(Key::I, Modifiers::CTRL);
+    r.press(Key::Num1, Modifiers::CTRL);
+    assert!(!r.app.night && !r.app.single_page);
+    assert_eq!(r.app.page, 1);
     r.app.side.pane = 1;
     r.press(Key::F, Modifiers::CTRL);
     r.step(vec![Event::Text("tide".into())]);

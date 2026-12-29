@@ -14,6 +14,8 @@ pub enum Action {
     Close,
     Sidebar,
     FitPage,
+    ToggleLayout,
+    Night,
     FitWidth,
     ZoomIn,
     ZoomOut,
@@ -62,6 +64,8 @@ pub fn show(
     sidebar: bool,
     bookmarked: bool,
     editor: &super::editor::Editor,
+    single_page: bool,
+    night: bool,
 ) -> Option<Action> {
     let mut action = None;
     let mut bar = ui.new_child(
@@ -116,8 +120,30 @@ pub fn show(
             item(ui, &mut action, "Rotate right", "Ctrl+R", Right, loaded);
             item(ui, &mut action, "Rotate left", "Ctrl+Shift+R", Left, loaded);
             ui.separator();
-            item(ui, &mut action, "Page layout", "", Pending, false);
-            item(ui, &mut action, "Night mode", "", Pending, false);
+            item(
+                ui,
+                &mut action,
+                if single_page {
+                    "Continuous scrolling"
+                } else {
+                    "Single page"
+                },
+                "Ctrl+1",
+                ToggleLayout,
+                loaded,
+            );
+            item(
+                ui,
+                &mut action,
+                if night {
+                    "Turn off night mode"
+                } else {
+                    "Night mode"
+                },
+                "Ctrl+I",
+                Night,
+                loaded,
+            );
         });
         ui.menu_button("Tools", |ui| {
             item(
@@ -214,6 +240,8 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::B => Some(Bookmark),
         Key::R => Some(if modifiers.shift { Left } else { Right }),
         Key::Num0 => Some(FitPage),
+        Key::Num1 => Some(ToggleLayout),
+        Key::I => Some(Night),
         Key::Num2 => Some(FitWidth),
         Key::Plus | Key::Equals => Some(ZoomIn),
         Key::Minus => Some(ZoomOut),

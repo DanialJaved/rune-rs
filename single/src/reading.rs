@@ -1,5 +1,44 @@
 use super::*;
+// Transform display pixels only, including any renders already in flight.
+fn display_image(size: [usize; 2], mut rgba: Vec<u8>, night: bool) -> ColorImage {
+    if night {
+        for pixel in rgba.chunks_exact_mut(4) {
+            for channel in &mut pixel[..3] {
+                *channel = 235 - (*channel as u16 * 207 / 255) as u8;
+            }
+        }
+    }
+    ColorImage::from_rgba_unmultiplied(size, &rgba)
+}
+
+#[test]
+fn night_pixels() {
+    let pixels = vec![255, 255, 255, 255, 0, 0, 0, 255];
+    assert_eq!(
+        display_image([2, 1], pixels.clone(), false).pixels(),
+        [Color32::WHITE, Color32::BLACK]
+    );
+    assert_eq!(
+        display_image([2, 1], pixels, true).pixels(),
+        [Color32::from_gray(28), Color32::from_gray(235)]
+    );
+}
+
 impl Shell {
+    // Scroll origin, vertical travel and content width in logical pixels.
+    fn scroll_limits(&self, view: Rect) -> (f64, f64, f32) {
+        if !self.single_page {
+            return (0., self.layout.max, self.layout.width);
+        }
+        let n = self.page as usize;
+        let size = self.layout.pages[n].size;
+        (
+            self.layout.jump(n, view.height()),
+            (size.y - view.height()).max(0.) as f64,
+            size.x,
+        )
+    }
+
     pub(super) fn receive(&mut self, ctx: &Context) {
         let Some(reply) = self.reader.poll() else {
             return;
@@ -31,7 +70,7 @@ impl Shell {
                         result.ok().map(|r| {
                             ctx.load_texture(
                                 "thumbnail",
-                                ColorImage::from_rgba_unmultiplied(r.size, &r.rgba),
+                                display_image(r.size, r.rgba, self.night),
                                 TextureOptions::LINEAR,
                             )
                         }),
@@ -42,7 +81,7 @@ impl Shell {
                         result.ok().map(|r| Sheet {
                             texture: ctx.load_texture(
                                 "page",
-                                ColorImage::from_rgba_unmultiplied(r.size, &r.rgba),
+                                display_image(r.size, r.rgba, self.night),
                                 TextureOptions::NEAREST,
                             ),
                             marks: r.marks,
@@ -82,6 +121,15 @@ impl Shell {
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let dpi = ctx.pixels_per_point();
         let old = self.page;
+        if action == Some(Action::Night) {
+            self.night = !self.night;
+            self.pages.clear();
+            self.side.thumbs.clear();
+        }
+        if action == Some(Action::ToggleLayout) {
+            self.single_page = !self.single_page;
+            self.last_wheel = None;
+        }
         let mut need = None;
         let mut picked = false;
         if !self.side.hidden {
@@ -108,9 +156,9 @@ impl Shell {
             && self.dialog.is_none()
             && self.notice.is_none();
         let keyboard = reading && !(self.find.mode.is_some() && ctx.egui_wants_keyboard_input());
-        let wheel = if reading
-            && ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| canvas.contains(p)))
-        {
+        let over_canvas =
+            reading && ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| canvas.contains(p)));
+        let mut wheel = if over_canvas {
             ctx.input(|i| i.smooth_scroll_delta())
         } else {
             Vec2::ZERO
@@ -175,13 +223,46 @@ impl Shell {
             self.pages.clear();
             self.pan = 0.;
         }
-        let jump = changed
+        let mut jump = changed
             || old != self.page
             || picked
             || goto.is_some()
             || keyboard && (key(Key::Home) || key(Key::End));
+        // Keep document coordinates for selection, search and switching layouts.
+        let mut backwards = false;
+        if self.single_page && over_canvas && !jump && self.find.target.is_none() {
+            // Only a new gesture at an edge turns a page, never the smooth scroll tail.
+            if let Some((time, delta)) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    Event::MouseWheel { delta, .. } if delta.y != 0. => Some((i.time, delta.y)),
+                    _ => None,
+                })
+            }) {
+                let fresh = self
+                    .last_wheel
+                    .replace(time)
+                    .is_none_or(|last| time - last > 0.18);
+                let (top, span, _) = self.scroll_limits(view);
+                if fresh && delta < 0. && self.scroll >= top + span && self.page + 1 < self.count {
+                    self.page += 1;
+                    jump = true;
+                } else if fresh && delta > 0. && self.scroll <= top && self.page > 0 {
+                    self.page -= 1;
+                    backwards = true;
+                    jump = true;
+                }
+            }
+        }
+        let (origin, span, width) = self.scroll_limits(view);
         if jump {
             self.scroll = self.layout.jump(self.page as usize, view.height());
+            if backwards {
+                self.scroll += span;
+            }
+            if self.single_page {
+                wheel = Vec2::ZERO;
+                self.pan = 0.;
+            }
         }
         if let Some(hit) = self.find.target {
             if let Some(Some(sheet)) = self.pages.get(&hit.page) {
@@ -257,16 +338,15 @@ impl Shell {
             );
         }
         self.scroll -= (wheel.y + drag.y) as f64;
-        let dx = ((self.layout.width - view.width()) * 0.5).max(0.);
+        let dx = ((width - view.width()) * 0.5).max(0.);
         self.pan = (self.pan - wheel.x - drag.x).clamp(-dx, dx);
-        self.scroll = self.scroll.clamp(0., self.layout.max);
-        if self.layout.max > 0. {
+        self.scroll = self.scroll.clamp(origin, origin + span);
+        if span > 0. {
             let track = Rect::from_min_size(
                 pos2(canvas.right() - 12., view.top()),
                 vec2(11., view.height()),
             );
-            let height =
-                (view.height() / (1. + (self.layout.max / view.height() as f64) as f32)).max(25.);
+            let height = (view.height() / (1. + (span / view.height() as f64) as f32)).max(25.);
             let range = track.height() - height;
             let response = ui.interact(
                 track,
@@ -277,22 +357,29 @@ impl Shell {
                 && let Some(pt) = response.interact_pointer_pos()
             {
                 self.scroll = ((pt.y - track.top() - height * 0.5) / range).clamp(0., 1.) as f64
-                    * self.layout.max;
+                    * span
+                    + origin;
             }
-            let y = track.top() + range * (self.scroll / self.layout.max) as f32;
+            let y = track.top() + range * ((self.scroll - origin) / span) as f32;
             ui.painter().rect_filled(
                 Rect::from_min_size(pos2(track.left() + 2., y), vec2(6., height)),
                 3,
                 t.muted.gamma_multiply(0.65),
             );
         }
-        self.page = self.layout.current(self.scroll, view.height()) as i32;
+        if !self.single_page {
+            self.page = self.layout.current(self.scroll, view.height()) as i32;
+        }
         if self.page != old {
             self.side.jump = !picked;
             ctx.request_repaint();
         }
 
-        let range = self.layout.visible(self.scroll, view.height());
+        let range = if self.single_page {
+            self.page as usize..self.page as usize + 1
+        } else {
+            self.layout.visible(self.scroll, view.height())
+        };
         self.pages.retain(|n, _| range.contains(&(*n as usize)));
         let p = ui.painter().with_clip_rect(view);
         let mut missing = None;
@@ -322,7 +409,15 @@ impl Shell {
                     }
                 }
                 fail => {
-                    p.rect_filled(r, 0, t.paper);
+                    p.rect_filled(
+                        r,
+                        0,
+                        if self.night {
+                            Color32::from_gray(28)
+                        } else {
+                            t.paper
+                        },
+                    );
                     let text = if fail.is_none() {
                         if missing.is_none() || page == self.page {
                             missing = Some(page)

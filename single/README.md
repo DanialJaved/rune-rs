@@ -11,6 +11,11 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 - Ctrl+F starts a case-insensitive literal search. Use Enter or F3 to advance, Shift+F3 to go back and Esc to dismiss. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M03 reading modes
+
+- View → Single page (Ctrl+1) shows just the current page. Use Page Up/Down, left/right, thumbnails or search to change pages. Scroll within a zoomed page. At an edge, pause briefly and scroll again to turn the page. View → Continuous scrolling (Ctrl+1) restores the default layout.
+- View → Night mode (Ctrl+I) inverts page and thumbnail colours with reduced contrast. This includes photos and rendered annotations. Turn it off to check original colours. Neither mode changes saved PDFs. Settings apply to the current window.
+
 ## M02 annotations
 
 The Tools menu sets the active tool shown in the title bar. An asterisk marks unsaved edits. Esc returns to reading.
@@ -42,6 +47,10 @@ $env:RUNE_TEST_CAPTURES = '1'
 ./target/debug/rune-single.exe --check-reader | Out-Null
 if ($LASTEXITCODE) { throw "Offscreen reader check failed" }
 ```
+
+## Handoff after M03
+
+The M02 executable passed live Windows Open, Save As to an unused path, minimize, maximize, restore and close checks using Coastal Notes. M03 adds the two View commands above. The reader check covers both shortcuts, wheel gestures and zoomed scrolling. Print, text boxes and signatures remain disabled. Keep future changes in this standalone workspace.
 
 ## Local milestones
 

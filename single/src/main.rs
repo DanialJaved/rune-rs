@@ -66,6 +66,9 @@ struct Shell {
     find: find::Find,
     error: Option<&'static str>,
     wide: bool,
+    single_page: bool,
+    night: bool,
+    last_wheel: Option<f64>,
     scroll: f64,
     pan: f32,
     zoom: f32,
@@ -173,6 +176,9 @@ impl Shell {
             find: Default::default(),
             error: None,
             wide: false,
+            single_page: false,
+            night: false,
+            last_wheel: None,
             scroll: 0.,
             side: Sidebar::default(),
             rotation: 0,
@@ -318,6 +324,8 @@ impl Shell {
                             ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
                             ("Find / next match", "Ctrl+F / F3"),
                             ("Go to page", "Ctrl+G"),
+                            ("Single / continuous", "Ctrl+1"),
+                            ("Night mode", "Ctrl+I"),
                             ("Select text / copy", "Drag over text / Ctrl+C"),
                             ("Bookmark", "Ctrl+B"),
                             ("Turn page", "← / →"),
@@ -383,6 +391,8 @@ impl eframe::App for Shell {
             !self.side.hidden,
             self.side.bookmarks.contains(&self.page),
             &self.editor,
+            self.single_page,
+            self.night,
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
