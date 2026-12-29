@@ -95,7 +95,9 @@ impl Shell {
         if !(0..self.count).contains(&n) {
             return;
         }
-        if let (Some(root), Some(path)) = (&self.state_root, &self.path) {
+        if let (Some(root), Some(path)) = (&self.state_root, &self.path)
+            && self.editor.source_page(n) >= 0
+        {
             let file =
                 document_dir(root, path).join(format!("{}.mark", self.editor.source_page(n)));
             let result = match &name {

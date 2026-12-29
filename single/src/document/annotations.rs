@@ -35,6 +35,11 @@ pub struct Paint {
     pub opacity: u8,
     pub width: f32,
 }
+impl Change {
+    pub fn assembly(&self) -> bool {
+        matches!(self, Self::MovePages(_) | Self::Blank(..))
+    }
+}
 impl Paint {
     fn rgba(self) -> [u8; 4] {
         let [r, g, b] = self.rgb;
@@ -58,6 +63,7 @@ pub struct Mark {
 pub enum Change {
     // Edit.page is the block's first index after removal.
     MovePages(Vec<i32>),
+    Blank(i32, Pt),
     Fill(i32, String, Fill),
     Markup(Kind, Vec<[f32; 4]>, Paint),
     Ink(Vec<Pt>, Paint),
@@ -317,7 +323,7 @@ impl Pdf {
         unsafe {
             let mut pixels = None;
             let kind = match &edit.change {
-                Change::MovePages(_) => unreachable!(),
+                Change::Blank(..) | Change::MovePages(_) => unreachable!(),
                 Change::Fill(..) => return self.fill_group(doc, p, edit, changed),
                 Change::Picture(..) => Kind::Picture,
                 Change::PlacePicture(index, ..) => {
@@ -535,6 +541,7 @@ impl Pdf {
                     self.set_note(h, text)?;
                 }
                 Change::Fill(..)
+                | Change::Blank(..)
                 | Change::MovePages(_)
                 | Change::Picture(..)
                 | Change::PlacePicture(..)
@@ -565,17 +572,13 @@ impl Pdf {
             {
                 return Err("Form filling is restricted.");
             }
-            if allowed & (8 | 1024) == 0
-                && edits
-                    .iter()
-                    .any(|e| matches!(e.change, Change::MovePages(_)))
-            {
+            if allowed & (8 | 1024) == 0 && edits.iter().any(|e| e.change.assembly()) {
                 return Err("This document restricts page assembly.");
             }
             if allowed & 32 == 0
                 && edits
                     .iter()
-                    .any(|e| !matches!(e.change, Change::Fill(..) | Change::MovePages(_)))
+                    .any(|e| !matches!(e.change, Change::Fill(..)) && !e.change.assembly())
             {
                 return Err("This document restricts annotations.");
             }
@@ -591,7 +594,43 @@ impl Pdf {
         let mut changed = std::collections::BTreeSet::new();
         let mut reordered = false;
         for edit in edits {
-            if let Change::MovePages(indices) = &edit.change {
+            if let Change::Blank(_, [w, h]) = edit.change {
+                unsafe {
+                    let lib = &self.lib;
+                    let count = api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32);
+                    let total = count(candidate.0);
+                    if !(1..=total).contains(&edit.page)
+                        || ![w, h].iter().all(|v| v.is_finite() && *v > 0.)
+                    {
+                        return Err("Invalid blank page.");
+                    }
+                    let new = api!(
+                        lib,
+                        FPDFPage_New,
+                        unsafe extern "C" fn(Handle, i32, f64, f64) -> Handle
+                    );
+                    let close = api!(lib, FPDF_ClosePage, unsafe extern "C" fn(Handle));
+                    let size = api!(
+                        lib,
+                        FPDF_GetPageSizeByIndexF,
+                        unsafe extern "C" fn(Handle, i32, *mut f32) -> i32
+                    );
+                    let page = new(candidate.0, edit.page, w.into(), h.into());
+                    if page.is_null() {
+                        return Err("PDFium could not insert a blank page.");
+                    }
+                    close(page);
+                    let mut actual = [0.; 2];
+                    if count(candidate.0) != total + 1
+                        || size(candidate.0, edit.page, actual.as_mut_ptr()) == 0
+                        || actual != [w, h]
+                    {
+                        return Err("Blank page verification failed.");
+                    }
+                    changed.extend(0..=total);
+                    reordered = true;
+                }
+            } else if let Change::MovePages(indices) = &edit.change {
                 unsafe {
                     let lib = &self.lib;
                     let count = api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32);

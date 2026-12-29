@@ -118,7 +118,11 @@ impl Shell {
         }
         let view = format!(
             "{} {} {:?} {} {:?} {} {fraction}",
-            self.editor.source_page(self.page),
+            (0..=self.page)
+                .rev()
+                .map(|n| self.editor.source_page(n))
+                .find(|&id| id >= 0)
+                .unwrap_or(0),
             self.rotation,
             self.fit,
             self.zoom,

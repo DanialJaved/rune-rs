@@ -994,6 +994,35 @@ pub(super) fn reading_flow() {
     open(&mut r, path);
     assert_eq!(r.app.sizes, moved);
     assert_eq!(r.app.side.chapters[0].page, Some(2));
+    r.app.set_bookmark(2, Some("Start".into()));
+    pick(&mut r, 0, Modifiers::NONE);
+    r.press(Key::K, Modifiers::CTRL);
+    r.step(vec![Event::Text("insert blank".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    r.settle();
+    let mut inserted = moved.clone();
+    inserted.insert(1, moved[0]);
+    assert_eq!(r.app.sizes, inserted);
+    assert_eq!(r.app.page, 1);
+    assert!(r.app.pages[&1].as_ref().unwrap().letters.is_empty());
+    assert_eq!(r.app.side.chapters[0].page, Some(3));
+    assert_eq!(r.app.side.bookmarks[&3], "Start");
+    r.app.set_bookmark(1, Some("Blank".into()));
+    r.capture("m34-blank");
+    r.press(Key::Z, Modifiers::CTRL);
+    assert_eq!(r.app.sizes, moved);
+    assert_eq!(r.app.side.bookmarks.len(), 1);
+    assert_eq!(r.app.side.bookmarks[&2], "Start");
+    r.press(Key::Y, Modifiers::CTRL);
+    assert_eq!(r.app.side.bookmarks[&1], "Blank");
+    let copy = r.app.path.as_ref().unwrap().with_extension("blank.pdf");
+    r.app.editor.queue_save(copy.clone());
+    r.settle();
+    assert!(!r.app.editor.dirty());
+    open(&mut r, copy);
+    assert_eq!(r.app.sizes, inserted);
+    assert_eq!(r.app.side.chapters[0].page, Some(3));
+    assert_eq!(std::fs::read("fixtures/Coastal Notes.pdf").unwrap(), bytes);
 }
 
 impl TestReader {

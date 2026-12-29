@@ -627,6 +627,13 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
         "{error}"
     );
     assert!(!extracted.exists());
+    edits.pop();
+    edits.push(Edit {
+        page: 1,
+        rotation: 0,
+        change: Change::Blank(-1, [612., 792.]),
+    });
+    pdf.revise(&edits).unwrap();
     pdf.save_copy(&req.path).unwrap();
     assert!(pdf.save_copy(&req.path).is_err());
     let saved = pdf.render(&req).unwrap();

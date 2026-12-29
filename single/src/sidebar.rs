@@ -6,6 +6,7 @@ pub struct Sidebar {
     pub pane: usize,
     pub selected: BTreeSet<i32>,
     pub anchor: Option<i32>,
+    pub blank_after: Option<i32>,
     pub dropped: Option<(i32, i32)>,
     pub bookmarks: BTreeMap<i32, String>,
     pub bookmark_action: Option<(i32, bool)>,
@@ -206,6 +207,12 @@ impl Sidebar {
                                 self.dropped = Some((n, at));
                             }
                         }
+                        response.context_menu(|ui| {
+                            if ui.button("Insert blank page after").clicked() {
+                                self.blank_after = Some(n);
+                                ui.close();
+                            }
+                        });
                         if response.clicked() {
                             select = self.pick(n, page, ui.input(|i| i.modifiers));
                         }

@@ -18,7 +18,7 @@ try {
         }
     }
     $action = if ($Test) { 'test' } else { 'build' }
-    cargo @toolchain $action --locked -j 6
+    cargo @toolchain $action --locked
     if ($LASTEXITCODE -ne 0) { throw "Cargo $action failed." }
 } finally {
     $env:PATH = $originalPath

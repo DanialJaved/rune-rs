@@ -9,6 +9,7 @@ pub enum Action {
     Save,
     Export,
     Extract,
+    Blank,
     Properties,
     ToolMode(Tool),
     Undo,
@@ -388,6 +389,14 @@ pub fn show(
                 "F2",
                 Rename,
                 loaded && bookmarked,
+            );
+            item(
+                ui,
+                &mut action,
+                "Insert blank page after current page",
+                "",
+                Blank,
+                loaded && !editor.busy(),
             );
         });
         ui.menu_button("Help", |ui| {

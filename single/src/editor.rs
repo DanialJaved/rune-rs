@@ -57,6 +57,9 @@ pub struct Editor {
     pub tool: Tool,
     history: History,
     source_order: Vec<i32>,
+    original_sizes: Vec<[f32; 2]>,
+    next_insert: i32,
+    hidden_marks: std::collections::BTreeMap<i32, String>,
     saved: Vec<Edit>,
     pending: Option<History>,
     save: Option<(PathBuf, Option<Vec<i32>>)>,
@@ -703,6 +706,16 @@ impl Shell {
             }
         }
     }
+    pub(super) fn insert_blank(&mut self, n: i32) {
+        if self.editor.busy() || self.editor.blocked() || self.rename.is_some() {
+            return;
+        }
+        if let Some(&size) = self.sizes.get(n as usize) {
+            self.editor.next_insert -= 1;
+            self.editor
+                .add(n + 1, 0, Change::Blank(self.editor.next_insert, size));
+        }
+    }
     pub(super) fn drop_pages(&mut self, n: i32, at: i32) {
         if self.editor.busy() || self.editor.blocked() || self.rename.is_some() {
             return;
@@ -729,13 +742,28 @@ impl Shell {
         } else {
             prev.last()
         };
-        if !matches!(delta.map(|e| &e.change), Some(Change::MovePages(_))) {
+        let Some(delta) = delta.filter(|e| e.change.assembly()) else {
             return;
+        };
+        if self.editor.original_sizes.is_empty() {
+            self.editor.original_sizes = self.sizes.clone();
         }
-        let mut order: Vec<_> = (0..self.count).collect();
+        let original = &self.editor.original_sizes;
+        let mut sizes = original.clone();
+        let mut order: Vec<_> = (0..sizes.len() as i32).collect();
         for edit in &next.edits {
-            if let Change::MovePages(indices) = &edit.change {
+            if let Change::Blank(id, size) = edit.change {
+                order.insert(edit.page as usize, id);
+                sizes.insert(edit.page as usize, size);
+            } else if let Change::MovePages(indices) = &edit.change {
                 let moved: Vec<_> = indices.iter().map(|&i| order[i as usize]).collect();
+                let dims: Vec<_> = indices.iter().map(|&i| sizes[i as usize]).collect();
+                let mut j = 0;
+                sizes.retain(|_| {
+                    let keep = indices.binary_search(&j).is_err();
+                    j += 1;
+                    keep
+                });
                 let mut i = 0;
                 order.retain(|_| {
                     let keep = indices.binary_search(&i).is_err();
@@ -744,25 +772,45 @@ impl Shell {
                 });
                 let at = edit.page as usize;
                 order.splice(at..at, moved);
+                sizes.splice(at..at, dims);
             }
         }
-        let mut positions = vec![0; order.len()];
-        for (i, &id) in order.iter().enumerate() {
-            positions[id as usize] = i as i32;
-        }
-        let map = |n: i32| positions[self.editor.source_page(n) as usize];
-        let mut sizes = self.sizes.clone();
-        for i in 0..self.count {
-            sizes[map(i) as usize] = self.sizes[i as usize];
-        }
-        self.sizes = sizes;
-        self.page = map(self.page);
-        self.side.selected = self.side.selected.iter().copied().map(map).collect();
-        self.side.anchor = self.side.anchor.map(map);
-        self.side.bookmarks = std::mem::take(&mut self.side.bookmarks)
-            .into_iter()
-            .map(|(i, v)| (map(i), v))
+        let positions: std::collections::HashMap<_, _> = order
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| (id, i as i32))
             .collect();
+        let locate = |n: i32| positions.get(&self.editor.source_page(n)).copied();
+        let map = |n: i32| {
+            locate(n).unwrap_or_else(|| (delta.page - 1).max(0).min(order.len() as i32 - 1))
+        };
+        self.count = order.len() as i32;
+        self.sizes = sizes;
+        self.page = if next.edits.len() > prev.len() && matches!(delta.change, Change::Blank(..)) {
+            delta.page
+        } else {
+            map(self.page)
+        };
+        self.side.selected = self
+            .side
+            .selected
+            .iter()
+            .copied()
+            .filter_map(locate)
+            .collect();
+        self.side.anchor = self.side.anchor.and_then(locate);
+        let mut marks = self.editor.hidden_marks.clone();
+        for (i, v) in std::mem::take(&mut self.side.bookmarks) {
+            marks.insert(self.editor.source_page(i), v);
+        }
+        marks.retain(|id, v| {
+            if let Some(&n) = positions.get(id) {
+                self.side.bookmarks.insert(n, v.clone());
+                false
+            } else {
+                true
+            }
+        });
         for chapter in &mut self.side.chapters {
             chapter.page = chapter.page.map(map);
         }
@@ -774,6 +822,7 @@ impl Shell {
         {
             *n = map(*n);
         }
+        self.editor.hidden_marks = marks;
         self.editor.source_order = order;
         self.side.jump = true;
         self.layout = Default::default();
@@ -908,6 +957,7 @@ impl Shell {
                 }
             }
             Some(Action::Export) => self.editor.export_size = Some(2048),
+            Some(Action::Blank) => self.insert_blank(self.page),
             Some(Action::Extract) => {
                 let pages = self.extraction_pages();
                 if let Some(source) = &self.path

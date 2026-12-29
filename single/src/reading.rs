@@ -224,6 +224,9 @@ impl Shell {
             let width = (canvas.width() * 0.21).clamp(164., 212.);
             let panel = Rect::from_min_size(canvas.min, vec2(width, canvas.height()));
             let (select, missing) = self.side.draw(ui, panel, t, self.page, self.count);
+            if let Some(n) = self.side.blank_after.take() {
+                self.insert_blank(n);
+            }
             if let Some((n, at)) = self.side.dropped.take() {
                 self.drop_pages(n, at);
             }
