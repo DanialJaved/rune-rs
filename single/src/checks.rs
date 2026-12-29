@@ -311,6 +311,31 @@ pub(super) fn reading_flow() {
     }
     r.settle();
     assert_eq!(r.app.count, 4);
+    r.press(Key::K, Modifiers::CTRL);
+    assert!(r.app.palette.is_some());
+    r.step(vec![Event::Text("9".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.palette.is_some() && r.app.page == 0);
+    r.press(Key::Escape, Modifiers::NONE);
+    r.press(Key::K, Modifiers::CTRL);
+    r.step(vec![Event::Text("3".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.palette.is_none());
+    assert_eq!(r.app.page, 2);
+    r.press(Key::K, Modifiers::CTRL);
+    r.step(vec![Event::Text("rotate".into())]);
+    r.press(Key::ArrowDown, Modifiers::NONE);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m12-commands");
+    r.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(r.app.rotation, 3);
+    r.press(Key::R, Modifiers::CTRL);
+    r.press(Key::K, Modifiers::CTRL);
+    r.press(Key::Escape, Modifiers::NONE);
+    assert!(r.app.palette.is_none());
+    r.press(Key::Home, Modifiers::NONE);
     r.press(Key::D, Modifiers::CTRL);
     assert!(r.app.dialog == Some(Action::Properties));
     assert!(

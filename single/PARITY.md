@@ -16,7 +16,8 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M10 actual size, automatic and preset zoom, percentage control and zoom anchor. Keep Ctrl+1 for layout and Ctrl+Shift+1 for actual size.
 - [x] M11 facing layouts with optional separate cover in continuous and paged modes.
 - [ ] Tile sharpness, prefetch and large-document latency.
-- [ ] Named persistent bookmarks, recents and thumbnails, position/session restore, reopen, settings, themes, Vim keys and command palette.
+- [x] M12 command palette with filtering and numeric page jumps.
+- [ ] Named persistent bookmarks, recents and thumbnails, position/session restore, reopen, settings, themes and Vim keys.
 - [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
@@ -24,4 +25,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M11 adds facing layouts. Next implement the command palette. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.
+M12 adds the command palette. Next implement named persistent bookmarks. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.

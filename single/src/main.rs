@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 use document::{Job, Letter, Output};
 use rune_single::document;
+mod commands;
 mod editor;
 mod find;
 mod layout;
@@ -64,6 +65,7 @@ struct Shell {
     path: Option<PathBuf>,
     page: i32,
     history: reading::History,
+    palette: Option<commands::PaletteState>,
     link_page: Option<i32>,
     properties: Option<Result<document::Properties, &'static str>>,
     fullscreen: bool,
@@ -181,6 +183,7 @@ impl Shell {
             path: None,
             page: 0,
             history: Default::default(),
+            palette: None,
             link_page: None,
             properties: None,
             fullscreen: false,
@@ -354,6 +357,7 @@ impl Shell {
                             Grid::new("keys").spacing(vec2(32., 7.)).show(ui, |ui| {
                                 for (title, key) in [
                                     ("Open PDF", "Ctrl+O / Ctrl+T"),
+                                    ("Find a command", "Ctrl+K"),
                                     ("New window", "Ctrl+N"),
                                     ("Close window", "Ctrl+W"),
                                     ("Sidebar", "F9"),
@@ -365,7 +369,7 @@ impl Shell {
                                     ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
                                     ("Find / next match", "Ctrl+F / F3"),
                                     ("Go to page", "Ctrl+G / Ctrl+Shift+N"),
-                                    ("Back / forward", "Alt+← / Alt+→"),
+                                    ("Back / forward", "Alt+Left / Alt+Right"),
                                     ("Screen down / up", "Space / Shift+Space"),
                                     ("Jump ten pages", "Shift+PgUp / PgDn"),
                                     ("Select page text", "Ctrl+A"),
@@ -377,9 +381,9 @@ impl Shell {
                                     ("Full screen / present", "F11 / Ctrl+L"),
                                     ("Select text / copy", "Drag over text / Ctrl+C"),
                                     ("Bookmark", "Ctrl+B"),
-                                    ("Turn page", "← / →"),
+                                    ("Turn page", "Left / Right"),
                                     ("First / last", "Home / End"),
-                                    ("Zoom", "Ctrl++ / Ctrl+−"),
+                                    ("Zoom", "Ctrl++ / Ctrl+-"),
                                     ("Fit page / width", "Ctrl+0 / Ctrl+2"),
                                     ("Rotate right / left", "Ctrl+R / Ctrl+Shift+R"),
                                 ] {
@@ -452,6 +456,18 @@ impl eframe::App for Shell {
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
+        }
+        if action == Some(Action::Commands) && !self.editor.blocked() && self.dialog.is_none() {
+            self.palette.get_or_insert_with(Default::default);
+            self.find.mode = None;
+            self.find.target = None;
+            action = None;
+        }
+        if self.palette.is_some() {
+            action = self.command_palette(&ctx);
+            if ctx.input(|i| i.viewport().close_requested()) {
+                self.palette = None;
+            }
         }
         let right = area.right();
         if self.owner.is_some() && !self.fullscreen {
@@ -644,7 +660,9 @@ impl eframe::App for Shell {
             label(&p, canvas.center(), "Opening document…", 14., muted);
             return;
         }
-        self.tool_actions(&ctx, action);
+        if self.palette.is_none() {
+            self.tool_actions(&ctx, action);
+        }
         self.reading(ui, t, canvas, action);
         self.inspector(&ctx);
     }

@@ -4,6 +4,8 @@ use eframe::egui::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    Commands,
+    Jump(i32),
     Save,
     Export,
     Properties,
@@ -137,7 +139,7 @@ pub fn show(
                 ui,
                 &mut action,
                 "Back",
-                "Alt+←",
+                "Alt+Left",
                 Back,
                 loaded && !history.back.is_empty(),
             );
@@ -145,7 +147,7 @@ pub fn show(
                 ui,
                 &mut action,
                 "Forward",
-                "Alt+→",
+                "Alt+Right",
                 Forward,
                 loaded && !history.forward.is_empty(),
             );
@@ -165,7 +167,7 @@ pub fn show(
             ui.separator();
             for (name, key, id) in [
                 ("Zoom in", "Ctrl++", ZoomIn),
-                ("Zoom out", "Ctrl+−", ZoomOut),
+                ("Zoom out", "Ctrl+-", ZoomOut),
                 ("Fit page", "Ctrl+0", FitPage),
                 ("Fit width", "Ctrl+2", FitWidth),
             ] {
@@ -312,6 +314,7 @@ pub fn show(
             }
         });
         ui.menu_button("Help", |ui| {
+            item(ui, &mut action, "Find a command…", "Ctrl+K", Commands, true);
             item(ui, &mut action, "Keyboard shortcuts", "F1", Help, true);
             item(ui, &mut action, "About Rune", "", About, true);
         });
@@ -336,6 +339,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
     }
     match key {
         Key::O | Key::T if modifiers.ctrl => Some(Open),
+        Key::K if modifiers.ctrl => Some(Commands),
         Key::N if loaded && modifiers.ctrl && modifiers.shift => Some(Go),
         Key::N if modifiers.ctrl => Some(New),
         Key::ArrowLeft if loaded && modifiers.alt => Some(Back),

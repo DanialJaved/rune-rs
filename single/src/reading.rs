@@ -156,6 +156,9 @@ impl Shell {
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let dpi = ctx.pixels_per_point();
         let old = self.page;
+        if let Some(Action::Jump(n)) = action {
+            self.page = n;
+        }
         if action == Some(Action::Facing) {
             self.spread = if self.spread == Spread::Single {
                 Spread::Facing
@@ -212,6 +215,7 @@ impl Shell {
         view.max.y -= 44.;
         action = self.controls(ui, t, canvas).or(action);
         let reading = !self.editor.blocked()
+            && self.palette.is_none()
             && !Popup::is_any_open(&ctx)
             && self.dialog.is_none()
             && self.notice.is_none();
