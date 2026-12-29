@@ -143,7 +143,7 @@ mod annotations;
 mod export;
 mod links;
 mod properties;
-pub use annotations::{Change, Edit, Kind, Mark};
+pub use annotations::{Change, Edit, Kind, Mark, Paint};
 pub use export::Export;
 pub use links::{Destination, Link};
 pub use properties::Properties;

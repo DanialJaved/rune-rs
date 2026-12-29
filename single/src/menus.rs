@@ -42,6 +42,7 @@ pub enum Action {
     Bookmark,
     Rename,
     Help,
+    Styles,
     Settings,
     About,
     Pending,
@@ -331,6 +332,7 @@ pub fn show(
                     loaded && !editor.busy(),
                 );
             }
+            item(ui, &mut action, "Annotation styles…", "", Styles, true);
             ui.separator();
             item(
                 ui,

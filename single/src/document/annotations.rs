@@ -25,6 +25,18 @@ impl Kind {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paint {
+    pub rgb: [u8; 3],
+    pub opacity: u8,
+    pub width: f32,
+}
+impl Paint {
+    fn rgba(self) -> [u8; 4] {
+        let [r, g, b] = self.rgb;
+        [r, g, b, (self.opacity as f32 * 2.55).round() as u8]
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
     pub index: i32,
@@ -32,11 +44,13 @@ pub struct Mark {
     pub bounds: [f32; 4],
     pub contents: String,
     pub locked: bool,
+    pub rgba: Option<[u8; 4]>,
+    pub ink_width: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
-    Markup(Kind, Vec<[f32; 4]>),
-    Ink(Vec<Pt>),
+    Markup(Kind, Vec<[f32; 4]>, Paint),
+    Ink(Vec<Pt>, Paint),
     Note(Pt, String),
     EditNote(i32, String),
     Delete(i32, Kind),
@@ -185,6 +199,16 @@ impl Pdf {
                 ))?;
                 Ok([a as f32 / GRID as f32, b as f32 / GRID as f32])
             };
+            let color = api!(
+                lib,
+                FPDFAnnot_GetColor,
+                unsafe extern "C" fn(Handle, i32, *mut u32, *mut u32, *mut u32, *mut u32) -> i32
+            );
+            let border = api!(
+                lib,
+                FPDFAnnot_GetBorder,
+                unsafe extern "C" fn(Handle, *mut f32, *mut f32, *mut f32) -> i32
+            );
             let mut out = vec![];
             for index in 0..count(page) {
                 let h = get(page, index);
@@ -215,7 +239,15 @@ impl Pdf {
                 } else {
                     String::new()
                 };
+                let (mut red, mut green, mut blue, mut alpha) = (0, 0, 0, 0);
+                let rgba = (color(h, 0, &mut red, &mut green, &mut blue, &mut alpha) != 0)
+                    .then_some([red as u8, green as u8, blue as u8, alpha as u8]);
+                let (mut rx, mut ry, mut width) = (0., 0., 0.);
+                let ink_width = (kind == Kind::Ink && border(h, &mut rx, &mut ry, &mut width) != 0)
+                    .then_some(width);
                 out.push(Mark {
+                    rgba,
+                    ink_width,
                     index,
                     kind,
                     bounds: [x.min(u), y.min(v), x.max(u), y.max(v)],
@@ -292,8 +324,8 @@ impl Pdf {
                     );
                     return required(remove(p, *index));
                 }
-                Change::Markup(k, _) => *k,
-                Change::Ink(_) => Kind::Ink,
+                Change::Markup(k, ..) => *k,
+                Change::Ink(..) => Kind::Ink,
                 Change::Note(..) => Kind::Note,
             };
             let create = api!(
@@ -322,12 +354,11 @@ impl Pdf {
                 return Err("Cannot create annotation.");
             }
             let _guard = Owned(h, close);
-            let (red, green, blue, alpha) = match kind {
-                Kind::Highlight => (255, 224, 45, 115),
-                Kind::Note => (255, 191, 35, 255),
-                Kind::Strike => (217, 52, 54, 255),
-                _ => (25, 98, 220, 255),
-            };
+            let [red, green, blue, alpha] = match &edit.change {
+                Change::Ink(_, paint) | Change::Markup(_, _, paint) => paint.rgba(),
+                _ => [255, 191, 35, 255],
+            }
+            .map(u32::from);
             required(set_color(h, 0, red, green, blue, alpha))?;
             required(flags(h, 4))?;
             let mut bounds = [f32::MAX, f32::MIN, f32::MIN, f32::MAX];
@@ -338,7 +369,7 @@ impl Pdf {
                 bounds[3] = bounds[3].min(y);
             };
             match &edit.change {
-                Change::Markup(_, lines) => {
+                Change::Markup(_, lines, _) => {
                     if lines.is_empty() {
                         return Err("Select some text first.");
                     }
@@ -361,7 +392,8 @@ impl Pdf {
                         required(append(h, [l, t, r, t, l, b, r, b].as_ptr()))?;
                     }
                 }
-                Change::Ink(points) => {
+                Change::Ink(points, paint) => {
+                    let width = paint.width.clamp(1., 12.);
                     let add = api!(
                         lib,
                         FPDFAnnot_AddInkStroke,
@@ -378,10 +410,10 @@ impl Pdf {
                         .map(point)
                         .collect::<ResultOf<Vec<_>>>()?;
                     for &[x, y] in &pts {
-                        include([x - 2., y - 2.]);
-                        include([x + 2., y + 2.]);
+                        include([x - width, y - width]);
+                        include([x + width, y + width]);
                     }
-                    required(border(h, 0., 0., 2.))?;
+                    required(border(h, 0., 0., width))?;
                     if pts.len() < 2 || add(h, pts.as_ptr(), pts.len()) < 0 {
                         return Err("Ink stroke rejected.");
                     }
@@ -496,6 +528,8 @@ impl Pdf {
                     || expected.iter().zip(actual).any(|(x, y)| {
                         x.kind != y.kind
                             || x.contents != y.contents
+                            || x.rgba != y.rgba
+                            || x.ink_width != y.ink_width
                             || x.bounds
                                 .iter()
                                 .zip(y.bounds)
@@ -593,6 +627,11 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
         thumbnail: false,
     };
     let clean = pdf.render(&req).unwrap();
+    let paint = Paint {
+        rgb: [34, 102, 221],
+        opacity: 60,
+        width: 5.5,
+    };
     let mut changes = vec![];
     for (i, k) in [Kind::Highlight, Kind::Underline, Kind::Strike]
         .into_iter()
@@ -602,13 +641,13 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
         changes.push(Edit {
             page: 0,
             rotation: 0,
-            change: Change::Markup(k, vec![[0.1, y, 0.5, y + 0.03]]),
+            change: Change::Markup(k, vec![[0.1, y, 0.5, y + 0.03]], paint),
         });
     }
     changes.push(Edit {
         page: 0,
         rotation: 1,
-        change: Change::Ink(vec![[0.37, 0.1], [0.33, 0.2], [0.37, 0.5]]),
+        change: Change::Ink(vec![[0.37, 0.1], [0.33, 0.2], [0.37, 0.5]], paint),
     });
     changes.push(Edit {
         page: 0,
@@ -623,7 +662,15 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     req.path = copy.clone();
     let reopened = pdf.render(&req).unwrap();
     assert_eq!(reopened.marks.len(), 5);
+    assert_eq!(reopened.marks[3].ink_width, Some(5.5));
+
     assert_eq!(reopened.marks[4].contents, "Review — Å");
+    let zoomed = pdf
+        .render(&Request {
+            bounds: [1440, 2040],
+            ..req.clone()
+        })
+        .unwrap();
     for mark in &reopened.marks {
         let [l, t, r, b] = mark.bounds;
         let pixels = (0..680)
@@ -636,6 +683,20 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
             })
             .count();
         assert!(pixels > 10, "Invisible {mark:?}");
+        // Generated appearances can hide the PDF colour from GetColor.
+        // Look for 60% blue over white in each reopened drawing.
+        if mark.kind != Kind::Note {
+            assert!(
+                zoomed.rgba.chunks_exact(4).enumerate().any(|(i, c)| {
+                    (l..=r).contains(&((i % 1440) as f32 / 1440.))
+                        && (t..=b).contains(&((i / 1440) as f32 / 2040.))
+                        && c[0].abs_diff(122) < 5
+                        && c[1].abs_diff(163) < 5
+                        && c[2].abs_diff(235) < 5
+                }),
+                "Unexpected colour {mark:?}"
+            );
+        }
     }
     assert!((reopened.marks[4].bounds[0] - 0.679).abs() < 0.01);
     let updated = copy.with_extension("edited.pdf");

@@ -76,6 +76,7 @@ struct Shell {
     history: reading::History,
     state_root: Option<PathBuf>,
     session: Option<session::Session>,
+    style_index: usize,
     settings: settings::Settings,
     draft: Option<settings::Settings>,
     last_g: Option<f64>,
@@ -205,6 +206,7 @@ impl Shell {
             history: Default::default(),
             state_root: None,
             session: None,
+            style_index: 0,
             settings: Default::default(),
             draft: None,
             last_g: None,
@@ -361,7 +363,7 @@ impl Shell {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
-        if self.dialog == Some(Action::Settings) {
+        if matches!(self.dialog, Some(Action::Settings | Action::Styles)) {
             self.settings_dialog(ctx);
             return;
         }
@@ -709,7 +711,13 @@ impl eframe::App for Shell {
                 }
             }
             Some(Action::Help | Action::About) => self.dialog = action,
-            Some(Action::Settings) if self.dialog.is_none() => {
+            Some(Action::Settings | Action::Styles) if self.dialog.is_none() => {
+                self.style_index = match self.editor.tool {
+                    editor::Tool::Draw(document::Kind::Highlight) => 1,
+                    editor::Tool::Draw(document::Kind::Underline) => 2,
+                    editor::Tool::Draw(document::Kind::Strike) => 3,
+                    _ => 0,
+                };
                 self.draft = Some(self.settings);
                 self.dialog = action;
             }

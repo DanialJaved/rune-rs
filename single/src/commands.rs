@@ -16,6 +16,7 @@ impl Shell {
             ("New window", "Ctrl+N", New),
             ("Full screen", "F11", Fullscreen),
             ("Keyboard shortcuts", "F1", Help),
+            ("Annotation styles…", "", Styles),
             ("Settings…", "Ctrl+,", Settings),
             ("About Rune", "", About),
         ];

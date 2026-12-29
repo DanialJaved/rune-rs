@@ -346,8 +346,11 @@ impl Shell {
             };
             let quads = lines(chars, self.rotation);
             if !quads.is_empty() {
-                self.editor
-                    .add(n, self.rotation, Change::Markup(kind, quads));
+                self.editor.add(
+                    n,
+                    self.rotation,
+                    Change::Markup(kind, quads, self.settings.paint(kind)),
+                );
             }
         }
     }
@@ -527,7 +530,11 @@ impl Shell {
                 && let Some((n, pts)) = self.editor.stroke.take()
                 && pts.len() >= 2
             {
-                self.editor.add(n, self.rotation, Change::Ink(pts));
+                self.editor.add(
+                    n,
+                    self.rotation,
+                    Change::Ink(pts, self.settings.paint(Kind::Ink)),
+                );
             }
         }
         true
@@ -549,11 +556,18 @@ impl Shell {
             } else {
                 self.sizes[n as usize][1]
             };
+            let paint = self.settings.paint(Kind::Ink);
+            let [red, green, blue] = paint.rgb;
             p.add(Shape::line(
                 points.iter().map(|&v| project(r, v)).collect(),
                 Stroke::new(
-                    (2. * r.width() / width).max(1.),
-                    Color32::from_rgb(25, 98, 220),
+                    (paint.width * r.width() / width).max(1.),
+                    Color32::from_rgba_unmultiplied(
+                        red,
+                        green,
+                        blue,
+                        (paint.opacity as f32 * 2.55).round() as u8,
+                    ),
                 ),
             ));
         }

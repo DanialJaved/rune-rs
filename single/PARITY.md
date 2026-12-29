@@ -23,13 +23,14 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M16 optional recent-document previews in memory, compact list when disabled.
 - [x] M17 session restore across independent windows. The snapshot records the group at the last successful open.
 - [x] M18 edit existing sticky notes in the inspector, undo/redo and verify reopened PDF copies.
-- [ ] Annotation colours, sizes, opacity, eraser, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
+- [x] M19 persistent drawing colours, opacity and pen width for new annotations. Reopened fixture checked at 3× zoom.
+- [ ] Eraser, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
 - [ ] Polish review: home, toolbar affordances, icons, contextual menus, focus/accessibility, feedback, narrow windows, DPI, touch and keyboard. Compare screenshots and timings with WinUI before claiming parity.
 
 ## Handoff
 
-M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. Next implement annotation styles. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
+M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. M19 adds drawing styles. Next implement erasing, then move and resize. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
 
 At roughly 60–70% context, finish a safe checkpoint and hand off in a fresh Rune Rust project chat with the verified commit, annotated tag, checklist and immediate next steps. Keep only one chat working.

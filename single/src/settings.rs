@@ -1,7 +1,14 @@
 use super::*;
+use document::{Kind, Paint};
+const TOOLS: [Kind; 4] = [Kind::Ink, Kind::Highlight, Kind::Underline, Kind::Strike];
+const COLORS: [u32; 18] = [
+    0x000000, 0x5A5A5A, 0x9A9A9A, 0xFFFFFF, 0x8E1B4B, 0xE22222, 0xF5761A, 0xF5A623, 0xFFD200,
+    0xEEF23C, 0x7ED321, 0x1E9E4A, 0x12A594, 0x1BA1E2, 0x2266DD, 0x5B2FD1, 0x9B51E0, 0xC86DD7,
+];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Settings {
+    paints: [Paint; 4],
     theme: ThemePreference,
     pub sidebar: bool,
     pub select: bool,
@@ -14,6 +21,15 @@ pub(super) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            paints: TOOLS.map(|k| Paint {
+                rgb: match k {
+                    Kind::Highlight => [255, 210, 0],
+                    Kind::Strike => [226, 34, 34],
+                    _ => [34, 102, 221],
+                },
+                opacity: if k == Kind::Highlight { 45 } else { 100 },
+                width: 2.,
+            }),
             theme: ThemePreference::System,
             sidebar: true,
             select: false,
@@ -26,6 +42,64 @@ impl Default for Settings {
 }
 
 impl Settings {
+    fn style_panel(&mut self, ui: &mut Ui, index: &mut usize, save: &mut bool, cancel: &mut bool) {
+        ui.set_width(320.);
+        ui.heading("Annotation styles");
+        ui.label("Applies to new marks");
+        ui.horizontal(|ui| {
+            for (i, k) in TOOLS.iter().enumerate() {
+                ui.selectable_value(index, i, k.label());
+            }
+        });
+        let paint = &mut self.paints[*index];
+        ui.separator();
+        for row in COLORS.chunks(6) {
+            ui.horizontal(|ui| {
+                for &hex in row {
+                    let [_, r, g, b] = hex.to_be_bytes();
+                    let selected = paint.rgb == [r, g, b];
+                    let button = Button::new("").fill(Color32::from_rgb(r, g, b));
+                    let response = ui
+                        .add_sized([44., 28.], button)
+                        .on_hover_text(format!("#{hex:06X}"));
+                    if selected {
+                        let center = response.rect.center();
+                        ui.painter().circle_filled(center, 6., Color32::WHITE);
+                        ui.painter().circle_filled(center, 4., Color32::BLACK);
+                    }
+                    if response.clicked() {
+                        paint.rgb = [r, g, b];
+                    }
+                }
+            });
+        }
+        ui.add(
+            Slider::new(&mut paint.opacity, 10..=100)
+                .step_by(5.)
+                .suffix("%")
+                .text("Opacity"),
+        );
+        if *index == 0 {
+            ui.add(
+                Slider::new(&mut paint.width, 1.0..=12.0)
+                    .step_by(0.5)
+                    .suffix(" pt")
+                    .text("Width"),
+            );
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            *save = ui.button("Save").clicked();
+            *cancel = ui.button("Cancel").clicked();
+            if ui.button("Reset tool").clicked() {
+                *paint = Settings::default().paints[*index];
+            }
+        });
+    }
+
+    pub fn paint(self, kind: Kind) -> Paint {
+        self.paints[TOOLS.iter().position(|k| *k == kind).expect("drawing tool")]
+    }
     fn parse(text: &str) -> Self {
         let mut s = Self::default();
         for line in text.lines() {
@@ -33,6 +107,24 @@ impl Settings {
                 continue;
             };
             match key {
+                "paint" => {
+                    let parts = value
+                        .split(',')
+                        .map(str::parse::<u8>)
+                        .collect::<Result<Vec<_>, _>>();
+                    if let Ok(v) = parts
+                        && let [i, r, g, b, opacity, width] = v[..]
+                        && let Some(p) = s.paints.get_mut(i as usize)
+                        && (10..=100).contains(&opacity)
+                        && (2..=24).contains(&width)
+                    {
+                        *p = Paint {
+                            rgb: [r, g, b],
+                            opacity,
+                            width: width as f32 / 2.,
+                        };
+                    }
+                }
                 "theme" => {
                     s.theme = match value {
                         "Light" => ThemePreference::Light,
@@ -53,7 +145,7 @@ impl Settings {
     }
 
     fn encode(self) -> String {
-        format!(
+        let mut text = format!(
             "theme={:?}\nsidebar={}\nselect={}\nvim={}\nawake={}\npreviews={}\nrestore={}\n",
             self.theme,
             self.sidebar,
@@ -62,7 +154,16 @@ impl Settings {
             self.awake,
             self.previews,
             self.restore
-        )
+        );
+        for (i, p) in self.paints.iter().enumerate() {
+            let [r, g, b] = p.rgb;
+            text.push_str(&format!(
+                "paint={i},{r},{g},{b},{},{}\n",
+                p.opacity,
+                (p.width * 2.) as u8
+            ));
+        }
+        text
     }
 }
 
@@ -81,6 +182,10 @@ impl Shell {
         let mut save = false;
         let mut cancel = false;
         Modal::new(Id::unique("settings")).show(ctx, |ui| {
+            if self.dialog==Some(Action::Styles){
+                s.style_panel(ui,&mut self.style_index,&mut save,&mut cancel);
+                return;
+            }
             ui.set_width(400.);
             ui.spacing_mut().item_spacing.y = 7.;
             ui.heading("Settings");
@@ -194,6 +299,7 @@ fn preferences_round_trip() {
         awake: true,
         previews: false,
         restore: false,
+        ..Settings::default()
     };
     assert_eq!(Settings::parse(&s.encode()), s);
     assert_eq!(

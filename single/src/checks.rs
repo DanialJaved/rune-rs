@@ -635,6 +635,25 @@ pub(super) fn reading_flow() {
     r.press(Key::P, Modifiers::NONE);
     assert_eq!(r.app.page, r.app.count - 1);
     r.capture("m15-light");
+    r.press(Key::K, Modifiers::CTRL);
+    r.step(vec![Event::Text("annotation styles".into())]);
+    r.press(Key::Enter, Modifiers::NONE);
+    assert!(r.app.dialog == Some(Action::Styles));
+    for _ in 0..20 {
+        r.step(vec![]);
+    }
+    r.click(pos2(635., 345.));
+    r.click(pos2(401., 438.));
+    r.click(pos2(410., 462.));
+    r.capture("m19-styles");
+    r.click(pos2(373., 495.));
+    assert!(r.app.dialog.is_none());
+    let pen = r.app.settings.paint(document::Kind::Ink);
+    assert_eq!(pen.rgb, [226, 34, 34]);
+    assert!(pen.opacity < 100 && pen.width > 2.);
+    r.app.settings = Default::default();
+    r.app.load_settings(&r.ctx);
+    assert_eq!(pen, r.app.settings.paint(document::Kind::Ink));
     r.app.path = Some("../tests/corpus/book-1000.pdf".into());
     r.app.count = 0;
     r.app.pages.clear();
