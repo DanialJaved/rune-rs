@@ -302,7 +302,12 @@ impl Pdf {
             required(set(h, c"Contents".as_ptr(), value.as_ptr()))
         }
     }
-    fn apply(&self, doc: Handle, edit: &Edit) -> ResultOf<()> {
+    fn apply(
+        &self,
+        doc: Handle,
+        edit: &Edit,
+        changed: &mut std::collections::BTreeSet<i32>,
+    ) -> ResultOf<()> {
         let page = self.page_handle(doc, edit.page)?;
         let p = page.0;
         let lib = &self.lib;
@@ -310,12 +315,7 @@ impl Pdf {
         unsafe {
             let mut pixels = None;
             let kind = match &edit.change {
-                Change::Fill(i, name, value) => {
-                    return self
-                        .form(doc, p, edit.page)?
-                        .ok_or("No interactive form.")?
-                        .fill(*i, name, value);
-                }
+                Change::Fill(..) => return self.fill_group(doc, p, edit, changed),
                 Change::Picture(..) => Kind::Picture,
                 Change::PlacePicture(index, ..) => {
                     if !self
@@ -573,11 +573,12 @@ impl Pdf {
                 return Err("Editing digitally signed PDFs is unavailable.");
             }
         }
+        let mut changed = edits.iter().map(|e| e.page).collect();
         for edit in edits {
-            self.apply(candidate.0, edit)?;
+            self.apply(candidate.0, edit, &mut changed)?;
         }
         std::mem::swap(&mut self.doc, &mut candidate.0);
-        self.changed = edits.iter().map(|e| e.page).collect();
+        self.changed = changed;
         Ok(())
     }
     pub(super) fn save_copy(&mut self, dest: &Path) -> ResultOf<()> {

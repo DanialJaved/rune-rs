@@ -36,13 +36,13 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
-## M24–25 interactive forms
+## M24–26 interactive forms
 
 With the Hand tool, click a blue outlined field. Choose an option or enter text and use Apply or Ctrl+Enter. Esc cancels. Checkboxes toggle directly. Ctrl+Z and Ctrl+Y work after applying. Save As checks field values, selections and widget geometry on edited pages in the reopened copy. Field outlines are reader controls and stay out of exported images.
 
 Text fields with a simple local font and grayscale or RGB setting offer Auto or 6–72 pt and a colour picker. Reset restores the style from when you opened the dialog. Rune keeps the field’s PDF font. Check for clipped text and contrast before saving. Inherited, fractional-size and complex formatting stays unchanged.
 
-The tested AcroForm fixture covers text, a dropdown and a checkbox. Radio buttons and single-select lists need separate fixture checks. Font coverage and field limits depend on the PDF. Rune rejects changes if PDFium reports a different value. Password, file, rich text and multi-select fields, submission, scripts and XFA editing are unavailable. Filling does not flatten the copy.
+Click a radio button to select it in its group. Single-select lists use the same dialog as dropdowns. Shared fields update together across up to 128 pages. Locating related widgets can take time in long documents. Font coverage and field limits depend on the PDF. Rune rejects changes if PDFium reports a different value. Password, file, rich text and multi-select fields, submission, scripts and XFA editing are unavailable. Filling does not flatten the copy.
 
 ## M04 page export
 
@@ -72,7 +72,7 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Choose Select annotation and click a mark to inspect it. For an unlocked sticky note, choose Edit note, change the text and press Ctrl+Enter or Apply changes. Esc cancels. Notes longer than 8,000 characters cannot be edited. Delete removes a supported, unlocked mark. Ctrl+Z undoes an edit and Ctrl+Y redoes it. History is local to that window.
 - File → Save as (Ctrl+Shift+S or Ctrl+S) writes a new PDF. Choose an unused filename. The source remains open. To continue from the saved copy, open it in a separate window.
 
-PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Save As compares text stamp style too. Certificate signing is unavailable.
+PDFium replays each change set on a separate document handle before swapping it into the worker. Save As stages a PDF in the destination directory, reopens it and compares the page count and supported annotation geometry, types and text on edited pages and pages with related widgets. Windows then moves the staged copy without replacing an existing file. Annotations remain editable PDF objects. Digitally signed PDFs and annotation-restricted edits are unsupported. Selection uses bounding boxes, so overlapping marks can select the topmost one. Save As also compares ink width and colour where PDFium exposes them. Generated appearances can hide colour metadata. Save As compares text stamp style too. Certificate signing is unavailable.
 
 ## Development
 

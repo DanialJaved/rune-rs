@@ -1,4 +1,4 @@
-//! One live page per form environment. No JavaScript, URI, submit or action callbacks.
+//! Shared widgets stay loaded together during edits. No JavaScript, URI, submit or action callbacks.
 use super::{annotations::Owned, *};
 type ResultOf<T> = Result<T, &'static str>;
 type Query = unsafe extern "C" fn(Handle, Handle) -> i32;
@@ -32,13 +32,17 @@ struct Info {
     callbacks: [usize; 16],
     page: Handle,
     index: i32,
+    siblings: Vec<(i32, Owned)>,
 }
 unsafe extern "C" fn resolve(info: *const Info, _: Handle, index: i32) -> Handle {
     unsafe {
         if index == (*info).index {
             (*info).page
         } else {
-            std::ptr::null_mut()
+            (&(*info).siblings)
+                .iter()
+                .find(|(i, _)| *i == index)
+                .map_or(std::ptr::null_mut(), |(_, p)| p.0)
         }
     }
 }
@@ -59,6 +63,9 @@ pub(super) struct Form<'a> {
 impl Drop for Form<'_> {
     fn drop(&mut self) {
         unsafe {
+            for (_, p) in &self.info.siblings {
+                (self.before)(p.0, self.handle);
+            }
             (self.before)(self.info.page, self.handle);
             (self.exit)(self.handle);
         }
@@ -76,6 +83,7 @@ impl Pdf {
                 callbacks: [0; 16],
                 page,
                 index,
+                siblings: vec![],
             });
             info.callbacks[1] = invalidate as *const () as usize;
             info.callbacks[8] = resolve as *const () as usize;
@@ -113,6 +121,92 @@ impl Pdf {
                 exit,
             }))
         }
+    }
+    pub(super) fn fill_group(
+        &self,
+        doc: Handle,
+        page: Handle,
+        edit: &Edit,
+        changed: &mut std::collections::BTreeSet<i32>,
+    ) -> ResultOf<()> {
+        let Change::Fill(index, name, value) = &edit.change else {
+            unreachable!()
+        };
+        let lib = &self.lib;
+        let mut form = self
+            .form(doc, page, edit.page)?
+            .ok_or("No interactive form.")?;
+        let controls = unsafe {
+            api!(lib, FPDFAnnot_GetFormControlCount, Query)(form.handle, form.annot(*index)?.0)
+        };
+        if controls < 1 {
+            return Err("Cannot verify field group.");
+        }
+        if controls > 1 {
+            // PDFium regenerates text appearances only for loaded page views.
+            let mut remaining =
+                controls - form.fields(0)?.iter().filter(|a| a.name == *name).count() as i32;
+            let count =
+                unsafe { api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32)(doc) };
+            let after = unsafe {
+                api!(
+                    lib,
+                    FORM_OnAfterLoadPage,
+                    unsafe extern "C" fn(Handle, Handle)
+                )
+            };
+            for n in 0..count {
+                if remaining <= 0 {
+                    break;
+                }
+                if n == edit.page {
+                    continue;
+                }
+                let p = self.page_handle(doc, n)?;
+                let mut found = false;
+                unsafe {
+                    let len = api!(
+                        lib,
+                        FPDFPage_GetAnnotCount,
+                        unsafe extern "C" fn(Handle) -> i32
+                    )(p.0);
+                    let read = api!(
+                        lib,
+                        FPDFAnnot_GetFormFieldName,
+                        unsafe extern "C" fn(Handle, Handle, *mut u16, u32) -> u32
+                    );
+                    for i in 0..len {
+                        let a = form.page_annot(p.0, i)?;
+                        if api!(
+                            lib,
+                            FPDFAnnot_GetSubtype,
+                            unsafe extern "C" fn(Handle) -> i32
+                        )(a.0)
+                            == 20
+                            && wide(|b, l| read(form.handle, a.0, b, l))? == *name
+                        {
+                            found = true;
+                            remaining -= 1;
+                        }
+                    }
+                }
+                if found {
+                    if form.info.siblings.len() >= 127 {
+                        return Err("Field spans more than 128 pages.");
+                    }
+                    changed.insert(n);
+                    let handle = p.0;
+                    form.info.siblings.push((n, p));
+                    unsafe {
+                        after(handle, form.handle);
+                    }
+                }
+            }
+            if remaining != 0 {
+                return Err("Cannot locate all field widgets.");
+            }
+        }
+        form.fill(*index, name, value)
     }
     pub(super) fn fields(&self, doc: Handle, page: Handle, index: i32) -> ResultOf<Vec<Field>> {
         match self.form(doc, page, index)? {
@@ -186,13 +280,16 @@ impl Form<'_> {
         Ok(())
     }
     fn annot(&self, i: i32) -> ResultOf<Owned> {
+        self.page_annot(self.info.page, i)
+    }
+    fn page_annot(&self, page: Handle, i: i32) -> ResultOf<Owned> {
         unsafe {
             let close = api!(self.lib, FPDFPage_CloseAnnot, unsafe extern "C" fn(Handle));
             let a = api!(
                 self.lib,
                 FPDFPage_GetAnnot,
                 unsafe extern "C" fn(Handle, i32) -> Handle
-            )(self.info.page, i);
+            )(page, i);
             if a.is_null() {
                 return Err("Cannot read form widget.");
             }
@@ -527,5 +624,73 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     let saved = pdf.render(&req).unwrap();
     assert_eq!(saved.fields, after.fields);
     assert!(saved.rgba == after.rgba);
+    assert_eq!(bytes, std::fs::read(source).unwrap());
+    shared_widgets(pdf, req.path.with_extension("shared.pdf"));
+}
+
+#[cfg(test)]
+fn shared_widgets(pdf: &mut Pdf, dest: PathBuf) {
+    let source = PathBuf::from("fixtures/SharedFields.pdf");
+    let bytes = std::fs::read(&source).unwrap();
+    let read = |pdf: &mut Pdf, path: &PathBuf| {
+        [0, 1].map(|page| {
+            pdf.render(&Request {
+                path: path.clone(),
+                page,
+                bounds: [300, 300],
+                rotation: 0,
+                thumbnail: false,
+            })
+            .unwrap()
+        })
+    };
+    let before = read(pdf, &source);
+    assert!(before[0].fields[0].checked && !before[1].fields[0].checked);
+    assert_eq!(before[0].fields[2].choice, Some(0));
+    let edits = [
+        (1, 0, "plan", Fill::Check(true)),
+        (1, 1, "shared", Fill::Text("Saffron".into())),
+        (0, 2, "city", Fill::Choice(2)),
+    ]
+    .map(|(page, i, name, value)| Edit {
+        page,
+        rotation: 0,
+        change: Change::Fill(i, name.into(), value),
+    });
+    pdf.revise(&edits[..2]).unwrap();
+    let after = read(pdf, &source);
+    assert!(!after[0].fields[0].checked && after[1].fields[0].checked);
+    fn rows(r: &Raster, a: usize, b: usize) -> &[u8] {
+        &r.rgba[a * 1200..b * 1200]
+    }
+    for i in 0..2 {
+        assert_eq!(after[i].fields[1].value, "Saffron");
+        assert!(
+            rows(&before[i], 30, 50) != rows(&after[i], 30, 50),
+            "radio {i}"
+        );
+        assert!(
+            rows(&before[i], 90, 120) != rows(&after[i], 90, 120),
+            "text {i}"
+        );
+    }
+    assert!(rows(&after[0], 90, 120) == rows(&after[1], 90, 120));
+    assert_eq!(pdf.changed.iter().copied().collect::<Vec<_>>(), [0, 1]);
+    pdf.revise(&[]).unwrap();
+    let undone = read(pdf, &source);
+    for i in 0..2 {
+        assert!(undone[i].rgba == before[i].rgba);
+    }
+    pdf.revise(&edits).unwrap();
+    let expected = read(pdf, &source);
+    assert_eq!(expected[0].fields[2].choice, Some(2));
+    assert_eq!(expected[0].fields[2].value, "KHI");
+    assert!(rows(&before[0], 150, 260) != rows(&expected[0], 150, 260));
+    pdf.save_copy(&dest).unwrap();
+    let saved = read(pdf, &dest);
+    for i in 0..2 {
+        assert_eq!(expected[i].fields, saved[i].fields);
+        assert!(expected[i].rgba == saved[i].rgba);
+    }
     assert_eq!(bytes, std::fs::read(source).unwrap());
 }

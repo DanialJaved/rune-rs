@@ -774,6 +774,25 @@ pub(super) fn reading_flow() {
     assert!(field(&r, 2).checked);
     r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
     r.capture("m25-filled");
+    r.app.path = Some("fixtures/SharedFields.pdf".into());
+    r.app.count = 0;
+    r.app.pages.clear();
+    r.app.layout = Default::default();
+    r.app.side = Default::default();
+    r.app.find = Default::default();
+    r.app.editor = Default::default();
+    r.settle();
+    r.click(point(&r, 1));
+    r.step(vec![Event::Text("Saffron".into())]);
+    r.press(Key::Enter, Modifiers::CTRL);
+    assert_eq!(field(&r, 1).value, "Saffron");
+    r.click(point(&r, 2));
+    assert!(r.app.editor.blocked());
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m26-list");
+    r.press(Key::Escape, Modifiers::NONE);
 }
 
 impl TestReader {
