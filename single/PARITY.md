@@ -45,6 +45,16 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 - [x] M34 matched blank pages, stable identities through undo and redo, session bookmarks and edited-form verification.
 
+- [x] Beta 1 retained page images during zoom and accepted changes, thumbnail identity across moves, grouped preferences, About with optional Support Rune, and portable x64 release check.
+
+## Beta 1 · 2026-12-30
+
+Tested code 7a19cbaea2c613716ea1251eaf63647decab3560. Single-job fmt check, nine tests, debug and optimized builds, two-process offscreen --check-reader, and extracted --check-beta exited successfully. Final debug offscreen sample retained pixels on 12 of 12 zoom inputs (65.5 ms input loop, 124.5 ms through settle). This measures egui submission and worker completion, not display latency. Reviewed beta-zoom-pending, m15-settings, beta-preferences-light, beta-about, m33-moved and m34-blank. Checked 520 × 360 Save visibility, theme changes, undo/redo, picture movement, retained thumbnail identity, and new-file round trips. Cached pixels are keyed by stable page identity, with interactive data cleared until fresh. Night, rotation and document changes invalidate old pixels. Large, cold or newly exposed pages may still flash. Live pan, touch, browser launch, native pickers, screen reader and high DPI need device checks.
+
+Local delivery under target/beta-7a19cbaea2 includes the extracted reader and an allowlisted source snapshot. Binary ZIP SHA-256 95533B7D27207FD3362D41024856EB0D6F962AD691FC34F4EDBDF72E33DA9D17. Source ZIP SHA-256 420CFA82465C7087FA47E1DFFD8E05A17D6D4996D314B86749C88FEB7A1960CB. Rechecked both hashes, 37 runtime files and 43 source files. The extracted reader rendered embedded NoText.pdf, inserted a blank, verified a new PDF and kept original bytes intact. Verified source files against the workspace. The source includes Cargo inputs, build script, reader code, four local synthetic fixtures, five referenced corpus tests, docs and GPL. No Git history, legacy crates, personal PDFs, logs, debug captures or toolchains included. Pattern scan for local paths and common credential formats found no matches. This is not a comprehensive security review.
+
+PDFium DLL matched the cached bblanchon NuGet 153.0.7988 package and upstream chromium/7988 x64 archive. Included upstream PDFium component notices, LLVM runtime and Rust library notices, 141 Cargo dependency entries and font licenses. Unmodified LLVM-MinGW libunwind comes from the Rust sysroot. Before public distribution review dependency currency and licensing, keep both GPL source and binary available together, and obtain approval for the destination. No public release or repository change. Full WinUI parity remains open.
+
 ## M34 · 2026-12-29
 
 6ca48f1251352bc14a9b761e2b8dbb18eac73bbe passed fmt, nine tests, debug build and two-process --check-reader with captures (m34-blank.png). Tested Ctrl+K insertion, outline and bookmark shifts, undo/redo and reopened sizes on synthetic copies. Physical context menu unverified. Next priority is the portable beta and rendering stability.

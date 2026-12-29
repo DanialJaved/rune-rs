@@ -2,6 +2,12 @@
 
 Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths as arguments, drop PDFs into the window, or use File → Open PDF (Ctrl+O or Ctrl+T). An empty window takes the first document. Additional paths start independent processes. Ctrl+N opens an empty window and Ctrl+W closes the current one.
 
+## Rune RS Beta 1 · 2026-12-30
+
+The tested Windows x64 release is built from 7a19cbaea2c613716ea1251eaf63647decab3560. See [BETA.md](BETA.md) for user instructions, local data and limitations, and [BUILDING.md](BUILDING.md) for the source layout and release toolchain. The debug path below uses the checkout DLL. Release resolves pdfium.dll beside the executable. The portable build also needs libunwind.dll.
+
+The local artifacts under target/beta-7a19cbaea2 include RuneRS-Beta1-win-x64.zip, RuneRS-Beta1-source.zip and SHA256SUMS.txt. The verified subfolder contains the extracted application. Run RuneRS.exe normally for the reader, or use the opt-in --check-beta argument for the synthetic offscreen smoke test. These archives are unsigned and remain local. Keep private history private. Offer the matching source alongside the binary if publication is approved.
+
 ## Reading
 
 Launching Rune without a file reopens the most recent group of documents in independent windows when no Rune RS window is already running. The group is updated whenever a PDF opens successfully. It includes the windows open together at that point. Each recent path opens once, missing files are skipped, and removing a recent entry excludes it. Ctrl+N and `--new-window` start empty. Passing PDF paths opens just those files. Disable automatic restore in Help → Settings. The session contains recent IDs only. Save edited copies before closing.
@@ -100,7 +106,7 @@ PDFium replays each change set on a separate document handle before swapping it 
 
 Build and test from the single directory in PowerShell. Install Rust with Cargo and a working x64 Windows linker. Before testing or running, place a compatible x64 PDFium DLL at the repository root. Git excludes build outputs, and the DLL must be supplied separately. The verified local DLL has SHA-256 `03CC8DE22238EA9FFBBF41703F8EF8AAE77FAEAB735583815481F5C2C70A63C7`.
 
-This independent x64 Windows Cargo workspace uses the local `../pdfium.dll` at its build-time absolute path. Keep the checkout in place. Run `./build.ps1` or `./build.ps1 -Test` here in PowerShell. The script detects the portable LLVM-MinGW UCRT toolchain under target and uses stable-x86_64-pc-windows-gnullvm. Cargo clean removes the portable tools and local build snapshots too. To restore the tools, unpack the [LLVM-MinGW archive](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) under target or use a configured MSVC Rust environment.
+The debug build of this independent x64 Windows Cargo workspace uses the local `../pdfium.dll` at its build-time absolute path. Keep the checkout in place. Run `./build.ps1` or `./build.ps1 -Test` here in PowerShell. The script detects the portable LLVM-MinGW UCRT toolchain under target and uses stable-x86_64-pc-windows-gnullvm. Cargo clean removes the portable tools and local build snapshots too. To restore the tools, unpack the [LLVM-MinGW archive](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) under target or use a configured MSVC Rust environment.
 
 Each window owns one PDFium worker. It reads page sizes and the outline on open. The reader requests visible pages first, followed by sidebar thumbnails and search in batches of eight pages. Page raster dimensions are capped at 4096 pixels per side. Tile rendering remains deferred.
 
