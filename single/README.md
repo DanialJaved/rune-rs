@@ -36,6 +36,14 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M33 page moves
+
+Drag a thumbnail to the blue line between pages. Dragging a checked thumbnail moves the checked pages together in document order. Dragging an unchecked thumbnail moves only that page. Use Ctrl+Z or Ctrl+Y to undo or redo. Search closes after a move. Dragging does not auto-scroll.
+
+Save as checks every page of the reopened PDF after reordering, including dimensions, previews, supported fields and marks. This can take time on large files. Personal bookmarks follow their pages and remain stored against the source path. They do not transfer to a new filename.
+
+Tested code `0fa097f10ba51a3b7d431ba1caf08b3f7519db22` passed nine tests and the two-process offscreen run. The checkpoint tag `rune-single-m33-page-moves` includes the verification notes. Physical drag and touch remain unverified.
+
 ## M31–32 thumbnail selection and extraction
 
 Ctrl+click a thumbnail to toggle it, starting with the current page selected. Shift+click selects a range from the last Ctrl+click or the current page. Ctrl+Shift+click adds a range. Checkmarks show selected pages and the outline tracks the page being read. Click × to clear the selection or click a thumbnail normally to clear and navigate. File → Extract pages to PDF saves the selection in document order or the current page if nothing is selected. Choose an unused filename. Applied edits are included. Extraction keeps the original open with its selection, undo history and unsaved status intact.
