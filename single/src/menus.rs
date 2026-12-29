@@ -322,6 +322,7 @@ pub fn show(
                 (Tool::Draw(Kind::Strike), "Ctrl+Shift+X"),
                 (Tool::Draw(Kind::Ink), "Ctrl+E"),
                 (Tool::Draw(Kind::Note), "Ctrl+6"),
+                (Tool::Erase, ""),
             ] {
                 item(
                     ui,

@@ -811,6 +811,24 @@ impl TestReader {
         self.press(Key::Y, Modifiers::CTRL);
         assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
         self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::K, Modifiers::CTRL);
+        self.step(vec![Event::Text("eraser".into())]);
+        self.press(Key::Enter, Modifiers::NONE);
+        assert_eq!(self.app.editor.tool, editor::Tool::Erase);
+        self.click(pos2(670., 410.));
+        assert_eq!(contents(self), "Updated tide table");
+        self.step(vec![Event::PointerMoved(note)]);
+        self.settle();
+        self.capture("m20-eraser");
+        self.click(note);
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(contents(self), "Updated tide table");
+        self.press(Key::Y, Modifiers::CTRL);
+        assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
+        self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::Escape, Modifiers::NONE);
+        assert_eq!(self.app.editor.tool, editor::Tool::Read);
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         if cfg!(test) {
             command.args(["--exact", "checks::reading_flow", "--nocapture"]);

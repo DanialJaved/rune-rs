@@ -80,6 +80,7 @@ impl Shell {
                     ("Select text", "Alt+V", Select),
                     ("Read", "Esc", ToolMode(Tool::Read)),
                     ("Select annotation", "", ToolMode(Tool::Inspect)),
+                    ("Eraser tool", "", ToolMode(Tool::Erase)),
                     ("Highlight", "Ctrl+H", ToolMode(Tool::Draw(Kind::Highlight))),
                     ("Underline", "Ctrl+U", ToolMode(Tool::Draw(Kind::Underline))),
                     (

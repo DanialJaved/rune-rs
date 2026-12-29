@@ -55,6 +55,7 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Tools → Annotation styles saves separate colour and opacity choices for Pen, Highlight, Underline and Strikeout. Pen width ranges from 1 to 12 PDF points. Changes apply to new marks. Reset tool restores one default. Notes keep their fixed colour.
 - Choose Pen (Ctrl+E) and draw. Each stroke is a separate PDF ink annotation.
 - Choose Note (Ctrl+6), click a page, enter a comment and press Ctrl+Enter.
+- Tools → Eraser outlines the topmost supported mark in red. Click to remove that whole annotation. Grey outlines indicate locked marks. Choose Eraser again or press Esc to return to reading.
 - Choose Select annotation and click a mark to inspect it. For an unlocked sticky note, choose Edit note, change the text and press Ctrl+Enter or Apply changes. Esc cancels. Notes longer than 8,000 characters cannot be edited. Delete removes a supported, unlocked mark. Ctrl+Z undoes an edit and Ctrl+Y redoes it. History is local to that window.
 - File → Save as (Ctrl+Shift+S or Ctrl+S) writes a new PDF. Choose an unused filename. The source remains open. To continue from the saved copy, open it in a separate window.
 

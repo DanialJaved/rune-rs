@@ -629,6 +629,14 @@ impl Shell {
                     );
                     self.find.mark(&p, page, &sheet.letters, r);
                     self.draw_edits(&p, page, r);
+                    if reading
+                        && self.editor.tool == editor::Tool::Erase
+                        && !self.editor.busy()
+                        && let Some(pt) = hand.hover_pos()
+                        && r.contains(pt)
+                    {
+                        editor::erase_preview(&p, &sheet.marks, r, pt);
+                    }
                     if let Some(pt) = hand.hover_pos()
                         && r.contains(pt)
                         && find::nearest(&sheet.letters, r, pt).is_some_and(|(_, d)| d <= 5.)
@@ -686,6 +694,7 @@ impl Shell {
         hand.on_hover_cursor(match self.editor.tool {
             editor::Tool::Read => cursor,
             editor::Tool::Inspect => CursorIcon::PointingHand,
+            editor::Tool::Erase => CursorIcon::Crosshair,
             editor::Tool::Draw(document::Kind::Ink | document::Kind::Note) => CursorIcon::Crosshair,
             _ => CursorIcon::Text,
         });

@@ -6,6 +6,7 @@ pub enum Tool {
     #[default]
     Read,
     Inspect,
+    Erase,
     Draw(Kind),
 }
 impl Tool {
@@ -13,6 +14,7 @@ impl Tool {
         match self {
             Self::Read => "Read",
             Self::Inspect => "Select annotation",
+            Self::Erase => "Eraser",
             Self::Draw(k) => k.label(),
         }
     }
@@ -304,6 +306,27 @@ fn box_rect(r: Rect, m: &Mark) -> Rect {
     let [l, t, u, b] = m.bounds;
     Rect::from_min_max(project(r, [l, t]), project(r, [u, b]))
 }
+pub(super) fn hit(marks: &[Mark], r: Rect, pt: Pos2) -> Option<&Mark> {
+    marks
+        .iter()
+        .rev()
+        .find(|m| box_rect(r, m).expand(4.).contains(pt))
+}
+pub(super) fn erase_preview(p: &Painter, marks: &[Mark], r: Rect, pt: Pos2) {
+    if let Some(m) = hit(marks, r, pt) {
+        let color = if m.locked {
+            Color32::GRAY
+        } else {
+            Color32::from_rgb(225, 54, 55)
+        };
+        p.rect_stroke(
+            box_rect(r, m).expand(3.),
+            2,
+            Stroke::new(2., color),
+            StrokeKind::Middle,
+        );
+    }
+}
 // Join neighboring glyphs along the line axis, keeping line breaks separate.
 fn lines(letters: &[Letter], rot: i32) -> Vec<[f32; 4]> {
     let mut out: Vec<[f32; 4]> = vec![];
@@ -421,7 +444,11 @@ impl Shell {
         };
         match action {
             Some(Action::ToolMode(tool)) => {
-                self.editor.tool = tool;
+                self.editor.tool = if tool == Tool::Erase && self.editor.tool == tool {
+                    Tool::Read
+                } else {
+                    tool
+                };
                 self.editor.selected = None;
                 self.editor.stroke = None;
                 self.find.select_mode = false;
@@ -485,14 +512,18 @@ impl Shell {
             self.editor.selected = None;
             if let Some((n, r)) = at(pt) {
                 match tool {
-                    Tool::Inspect => {
-                        if let Some(Some(s)) = self.pages.get(&n) {
-                            self.editor.selected = s
-                                .marks
-                                .iter()
-                                .rev()
-                                .find(|m| box_rect(r, m).expand(4.).contains(pt))
-                                .map(|m| (n, m.clone()));
+                    Tool::Inspect | Tool::Erase => {
+                        if let Some(Some(s)) = self.pages.get(&n)
+                            && let Some(m) = hit(&s.marks, r, pt)
+                        {
+                            if tool == Tool::Inspect {
+                                self.editor.selected = Some((n, m.clone()));
+                            } else if m.locked {
+                                self.editor.message = Some("This annotation is locked.".into());
+                            } else {
+                                self.editor
+                                    .add(n, self.rotation, Change::Delete(m.index, m.kind));
+                            }
                         }
                     }
                     Tool::Draw(Kind::Note) => {
