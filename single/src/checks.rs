@@ -768,6 +768,23 @@ impl TestReader {
             self.step(vec![]);
         }
         self.capture("m02-note");
+        self.click(pos2(65., 160.));
+        assert!(self.app.editor.blocked());
+        self.press(Key::Escape, Modifiers::NONE);
+        assert!(!self.app.editor.blocked());
+        self.click(pos2(65., 160.));
+        assert!(self.app.editor.blocked());
+        self.press(Key::A, Modifiers::COMMAND);
+        self.step(vec![Event::Text("Updated tide table".into())]);
+        self.capture("m18-edit-note");
+        self.press(Key::Enter, Modifiers::CTRL);
+        let contents = |r: &Self| r.app.pages[&0].as_ref().unwrap().marks[2].contents.clone();
+        assert_eq!(contents(self), "Updated tide table");
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(contents(self), "Check the tide table");
+        self.press(Key::Y, Modifiers::CTRL);
+        assert_eq!(contents(self), "Updated tide table");
+        self.click(note);
         self.press(Key::Delete, Modifiers::NONE);
         assert_eq!(self.app.pages[&0].as_ref().unwrap().marks.len(), 2);
         self.press(Key::Z, Modifiers::CTRL);

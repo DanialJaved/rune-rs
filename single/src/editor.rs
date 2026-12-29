@@ -30,6 +30,7 @@ struct History {
 }
 struct Draft {
     page: i32,
+    original: Option<(i32, String)>,
     position: [f32; 2],
     rotation: i32,
     text: String,
@@ -241,10 +242,11 @@ impl Editor {
                 }
             });
         } else if let Some(draft) = &mut self.draft {
-            let submit=ctx.input(|i|i.events.iter().any(|e|matches!(e,Event::Key{key:Key::Enter,modifiers,pressed:true,..} if modifiers.ctrl)));
+            let submit = ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
             let (mut ok, mut cancel) = (false, false);
             Modal::new(Id::unique("note")).show(ctx, |ui| {
-                ui.heading("Add note");
+                let editing = draft.original.is_some();
+                ui.heading(if editing { "Edit note" } else { "Add note" });
 
                 let field = ui.add(
                     TextEdit::multiline(&mut draft.text)
@@ -252,24 +254,36 @@ impl Editor {
                         .desired_width(315.)
                         .char_limit(8000),
                 );
-                ui.weak("Ctrl+Enter to add");
+                ui.weak("Ctrl+Enter to apply");
                 if draft.focus {
                     field.request_focus();
                     draft.focus = false;
                 }
+                let valid = !draft.text.trim().is_empty()
+                    && draft
+                        .original
+                        .as_ref()
+                        .is_none_or(|(_, s)| s.trim() != draft.text.trim());
                 ui.horizontal(|ui| {
                     ok = ui
-                        .add_enabled(!draft.text.trim().is_empty(), Button::new("Add note"))
+                        .add_enabled(
+                            valid,
+                            Button::new(if editing { "Apply changes" } else { "Add note" }),
+                        )
                         .clicked();
-                    cancel =
-                        ui.button("Cancel").clicked() || ctx.input(|i| i.key_pressed(Key::Escape));
+                    cancel = ui.button("Cancel").clicked()
+                        || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
                 });
+                ok |= submit && valid;
             });
-            if ok || (submit && !draft.text.trim().is_empty()) {
+            if ok && !cancel {
                 let edit = (
                     draft.page,
                     draft.rotation,
-                    Change::Note(draft.position, draft.text.trim().to_owned()),
+                    match &draft.original {
+                        Some((index, _)) => Change::EditNote(*index, draft.text.trim().to_owned()),
+                        None => Change::Note(draft.position, draft.text.trim().to_owned()),
+                    },
                 );
                 self.add(edit.0, edit.1, edit.2);
             } else if cancel {
@@ -481,6 +495,7 @@ impl Shell {
                     Tool::Draw(Kind::Note) => {
                         self.editor.draft = Some(Draft {
                             page: n,
+                            original: None,
                             position: local(r, pt),
                             rotation: self.rotation,
                             text: String::new(),
@@ -570,6 +585,20 @@ impl Shell {
                     ScrollArea::vertical().max_height(160.).show(ui, |ui| {
                         ui.label(&m.contents);
                     });
+                }
+                if m.kind == Kind::Note && !m.locked && self.editor.deletable() {
+                    if m.contents.chars().count() > 8000 {
+                        ui.weak("Notes over 8,000 characters are read-only.");
+                    } else if ui.button("Edit note").clicked() {
+                        self.editor.draft = Some(Draft {
+                            page: n,
+                            rotation: self.rotation,
+                            original: Some((m.index, m.contents.clone())),
+                            position: [0.; 2],
+                            text: m.contents.clone(),
+                            focus: true,
+                        });
+                    }
                 }
                 if ui
                     .add_enabled(

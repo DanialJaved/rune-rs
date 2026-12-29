@@ -38,6 +38,7 @@ pub enum Change {
     Markup(Kind, Vec<[f32; 4]>),
     Ink(Vec<Pt>),
     Note(Pt, String),
+    EditNote(i32, String),
     Delete(i32, Kind),
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -219,10 +220,25 @@ impl Pdf {
                     kind,
                     bounds: [x.min(u), y.min(v), x.max(u), y.max(v)],
                     contents,
-                    locked: flags(h) & (64 | 128 | 512) != 0,
+                    locked: len > 131072 || flags(h) & (64 | 128 | 512) != 0,
                 });
             }
             Ok(out)
+        }
+    }
+    fn set_note(&self, h: Handle, text: &str) -> ResultOf<()> {
+        if text.contains('\0') || text.trim().is_empty() || text.chars().count() > 8000 {
+            return Err("Invalid note text.");
+        }
+        let lib = &self.lib;
+        unsafe {
+            let set = api!(
+                lib,
+                FPDFAnnot_SetStringValue,
+                unsafe extern "C" fn(Handle, *const i8, *const u16) -> i32
+            );
+            let value: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            required(set(h, c"Contents".as_ptr(), value.as_ptr()))
         }
     }
     fn apply(&self, doc: Handle, edit: &Edit) -> ResultOf<()> {
@@ -232,6 +248,35 @@ impl Pdf {
         let point = |pt| from_device(lib, p, edit.rotation, pt);
         unsafe {
             let kind = match &edit.change {
+                Change::EditNote(index, text) => {
+                    if !self
+                        .marks(p, edit.rotation)?
+                        .iter()
+                        .any(|m| m.index == *index && m.kind == Kind::Note && !m.locked)
+                    {
+                        return Err("Note unavailable or locked.");
+                    }
+                    let get = api!(
+                        lib,
+                        FPDFPage_GetAnnot,
+                        unsafe extern "C" fn(Handle, i32) -> Handle
+                    );
+                    let close = api!(lib, FPDFPage_CloseAnnot, unsafe extern "C" fn(Handle));
+                    let h = get(p, *index);
+                    if h.is_null() {
+                        return Err("Cannot open note.");
+                    }
+                    let _guard = Owned(h, close);
+                    self.set_note(h, text)?;
+                    if !self
+                        .marks(p, edit.rotation)?
+                        .iter()
+                        .any(|m| m.index == *index && m.contents == *text)
+                    {
+                        return Err("Cannot verify note text.");
+                    }
+                    return Ok(());
+                }
                 Change::Delete(index, kind) => {
                     if !self
                         .marks(p, edit.rotation)?
@@ -345,18 +390,9 @@ impl Pdf {
                     let [x, y] = point(*pos)?;
                     include([x - 10., y - 10.]);
                     include([x + 10., y + 10.]);
-                    let set = api!(
-                        lib,
-                        FPDFAnnot_SetStringValue,
-                        unsafe extern "C" fn(Handle, *const i8, *const u16) -> i32
-                    );
-                    if text.contains('\0') || text.encode_utf16().count() > 32000 {
-                        return Err("Invalid note text.");
-                    }
-                    let value: Vec<u16> = text.encode_utf16().chain([0]).collect();
-                    required(set(h, c"Contents".as_ptr(), value.as_ptr()))?;
+                    self.set_note(h, text)?;
                 }
-                Change::Delete(..) => unreachable!(),
+                Change::Delete(..) | Change::EditNote(..) => unreachable!(),
             }
             required(set_rect(h, bounds.as_ptr()))
         }
@@ -602,6 +638,27 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
         assert!(pixels > 10, "Invisible {mark:?}");
     }
     assert!((reopened.marks[4].bounds[0] - 0.679).abs() < 0.01);
+    let updated = copy.with_extension("edited.pdf");
+    let edit = |index| Edit {
+        page: 0,
+        rotation: 3,
+        change: Change::EditNote(index, "Tide\n海 🌊".into()),
+    };
+    assert!(pdf.revise(&[edit(0)]).is_err());
+    pdf.revise(&[edit(4)]).unwrap();
+    pdf.save_copy(&updated).unwrap();
+    let mut expected = reopened.marks.clone();
+    expected[4].contents = "Tide\n海 🌊".into();
+    assert_eq!(
+        pdf.render(&Request {
+            path: updated,
+            ..req.clone()
+        })
+        .unwrap()
+        .marks,
+        expected
+    );
+    assert_eq!(pdf.render(&req).unwrap().marks, reopened.marks);
     pdf.revise(&[Edit {
         page: 0,
         rotation: 0,
