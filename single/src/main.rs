@@ -319,6 +319,7 @@ impl Shell {
                             ("Close window", "Ctrl+W"),
                             ("Sidebar", "F9"),
                             ("Save new PDF copy", "Ctrl+Shift+S"),
+                            ("Export page as PNG", "Ctrl+Shift+E"),
                             ("Highlight / underline", "Ctrl+H / Ctrl+U"),
                             ("Pen / note", "Ctrl+E / Ctrl+6"),
                             ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
@@ -544,6 +545,7 @@ impl eframe::App for Shell {
         }
         self.dialogs(&ctx);
         self.editor.dialog(&ctx);
+        self.export_dialog(&ctx);
         if !loaded {
             return;
         }

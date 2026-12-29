@@ -42,6 +42,8 @@ pub struct Editor {
     saved: Vec<Edit>,
     pending: Option<History>,
     save: Option<PathBuf>,
+    export: Option<document::Export>,
+    export_size: Option<u32>,
     running: bool,
     selected: Option<(i32, Mark)>,
     stroke: Option<(i32, Vec<[f32; 2]>)>,
@@ -65,13 +67,13 @@ impl Editor {
         !self.busy() && self.selected.as_ref().is_some_and(|(_, m)| !m.locked)
     }
     pub fn busy(&self) -> bool {
-        self.pending.is_some() || self.save.is_some()
+        self.pending.is_some() || self.save.is_some() || self.export.is_some()
     }
     pub fn dirty(&self) -> bool {
         self.history.edits != self.saved || self.pending.is_some() || self.draft.is_some()
     }
     pub fn blocked(&self) -> bool {
-        self.draft.is_some() || self.confirm || self.message.is_some()
+        self.draft.is_some() || self.confirm || self.message.is_some() || self.export_size.is_some()
     }
     pub fn queue_save(&mut self, path: PathBuf) {
         if !self.busy() {
@@ -88,7 +90,22 @@ impl Editor {
         } else if let Some(path) = &self.save {
             reader.request(Job::Save(path.clone()));
             self.running = true;
+        } else if let Some(export) = &self.export {
+            reader.request(Job::Export(export.clone()));
+            self.running = true;
         }
+    }
+    pub fn exported(&mut self, export: document::Export, result: Result<[usize; 2], &'static str>) {
+        self.running = false;
+        self.export = None;
+        self.message = Some(match result {
+            Ok([w, h]) => format!(
+                "Exported page {} ({w} × {h} px) to {}",
+                export.page + 1,
+                export.path.display()
+            ),
+            Err(e) => e.into(),
+        });
     }
     pub fn revised(&mut self, result: Result<(), &'static str>) {
         self.running = false;
@@ -138,7 +155,9 @@ impl Editor {
         }
     }
     pub fn title(&self, name: &str) -> String {
-        let prefix = if self.save.is_some() {
+        let prefix = if self.export.is_some() {
+            "Exporting…  ·  "
+        } else if self.save.is_some() {
             "Saving…  ·  "
         } else if self.dirty() {
             "* "
@@ -289,6 +308,59 @@ impl Shell {
             }
         }
     }
+    pub(super) fn queue_export(&mut self, path: PathBuf) {
+        if let Some(long_edge) = self.editor.export_size.take() {
+            self.editor.export = Some(document::Export {
+                page: self.page,
+                rotation: self.rotation,
+                long_edge,
+                path,
+            });
+        }
+    }
+    pub(super) fn export_dialog(&mut self, ctx: &Context) {
+        if self.editor.confirm {
+            return;
+        }
+        let Some(edge) = &mut self.editor.export_size else {
+            return;
+        };
+        let mut choose = false;
+        let mut cancel = false;
+        Modal::new(Id::unique("export page")).show(ctx, |ui| {
+            ui.heading(format!("Export page {} as PNG", self.page + 1));
+            let [mut w, mut h] = self.sizes[self.page as usize];
+            if self.rotation % 2 != 0 {
+                std::mem::swap(&mut w, &mut h);
+            }
+            ui.label("Long edge in pixels");
+            ui.horizontal(|ui| {
+                for size in [1024, 2048, 4096] {
+                    ui.selectable_value(edge, size, size.to_string());
+                }
+            });
+            let scale = *edge as f32 / w.max(h);
+            ui.label(format!(
+                "{} × {} px",
+                (w * scale).round().max(1.),
+                (h * scale).round().max(1.)
+            ));
+            ui.label("Includes rotation and visible PDF markup.");
+            ui.weak("Uses original colours. Save PDF edits separately.");
+            ui.horizontal(|ui| {
+                choose = ui.button("Choose filename…").clicked();
+                cancel = ui.button("Cancel").clicked() || ctx.input(|i| i.key_pressed(Key::Escape));
+            });
+        });
+        if cancel {
+            self.editor.export_size = None;
+        } else if choose
+            && let Some(source) = &self.path
+            && let Some(path) = window::export_as(self.owner, source, self.page)
+        {
+            self.queue_export(path);
+        }
+    }
     pub(super) fn tool_actions(&mut self, ctx: &Context, action: Option<Action>) {
         if self.editor.busy() || self.editor.blocked() {
             return;
@@ -330,6 +402,7 @@ impl Shell {
                     self.editor.pending = Some(h);
                 }
             }
+            Some(Action::Export) => self.editor.export_size = Some(2048),
             Some(Action::Save) => {
                 if let Some(source) = &self.path
                     && let Some(path) = window::save_as(self.owner, source)

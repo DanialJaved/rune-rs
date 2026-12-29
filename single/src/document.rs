@@ -43,6 +43,7 @@ pub struct Hit {
     pub end: usize,
 }
 pub enum Job {
+    Export(Export),
     Revise(Vec<Edit>),
     Save(PathBuf),
     Open(PathBuf),
@@ -50,6 +51,7 @@ pub enum Job {
     Find { query: String, start: i32, end: i32 },
 }
 pub enum Output {
+    Exported(Export, Result<[usize; 2], &'static str>),
     Revised(Result<(), &'static str>),
     Saved(PathBuf, Result<(), &'static str>),
     Opened(Info),
@@ -124,7 +126,9 @@ macro_rules! api {
     };
 }
 mod annotations;
+mod export;
 pub use annotations::{Change, Edit, Kind, Mark};
+pub use export::Export;
 impl Pdf {
     fn new() -> Result<Self, &'static str> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -148,6 +152,10 @@ impl Pdf {
 
     fn run(&mut self, job: Job) -> Reply {
         match job {
+            Job::Export(export) => {
+                let result = self.export_png(&export);
+                Ok(Output::Exported(export, result))
+            }
             Job::Revise(edits) => Ok(Output::Revised(self.revise(&edits))),
             Job::Save(path) => {
                 let r = self.save_copy(&path);
@@ -516,6 +524,15 @@ fn corpus() {
         [[480., 680.], [760., 380.], [500., 500.], [480., 680.]]
     );
     annotations::round_trip(&mut pdf);
+    let mut export = Export {
+        page: 0,
+        rotation: 0,
+        long_edge: 1024,
+        path: pdf.path.clone(),
+    };
+    assert!(pdf.export_png(&export).is_err());
+    export.path = PathBuf::from("target/unused.jpg");
+    assert!(pdf.export_png(&export).is_err());
     assert_eq!(info.chapters.len(), 4);
     assert_eq!(info.chapters[1].title, "Salt marshes");
     assert_eq!(info.chapters[1].page, Some(1));

@@ -126,16 +126,45 @@ pub fn choose(owner: Option<HWND>) -> Option<PathBuf> {
 }
 
 pub fn save_as(owner: Option<HWND>, source: &std::path::Path) -> Option<PathBuf> {
-    let mut buf = vec![0u16; 32768];
     let suggested = format!("{} - annotated.pdf", source.file_stem()?.to_string_lossy());
+    destination(
+        owner,
+        suggested,
+        "PDF documents\0*.pdf\0\0",
+        "pdf",
+        "Save a new PDF copy (unused filename required)",
+    )
+}
+
+pub fn export_as(owner: Option<HWND>, source: &std::path::Path, page: i32) -> Option<PathBuf> {
+    let suggested = format!(
+        "{} - page {}.png",
+        source.file_stem()?.to_string_lossy(),
+        page + 1
+    );
+    destination(
+        owner,
+        suggested,
+        "PNG images\0*.png\0\0",
+        "png",
+        "Export page as PNG (unused filename required)",
+    )
+}
+
+fn destination(
+    owner: Option<HWND>,
+    suggested: String,
+    filter: &str,
+    extension: &str,
+    title: &str,
+) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 32768];
     for (to, ch) in buf.iter_mut().take(32767).zip(suggested.encode_utf16()) {
         *to = ch
     }
-    let filter: Vec<u16> = "PDF documents\0*.pdf\0\0".encode_utf16().collect();
-    let ext: Vec<u16> = "pdf\0".encode_utf16().collect();
-    let title: Vec<u16> = "Save a new PDF copy (unused filename required)\0"
-        .encode_utf16()
-        .collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let ext: Vec<u16> = extension.encode_utf16().chain([0]).collect();
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let mut options = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner.unwrap_or_default(),

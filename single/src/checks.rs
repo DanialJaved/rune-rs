@@ -57,7 +57,8 @@ impl TestReader {
         assert!(self.app.error.is_none(), "{:?}", self.app.error);
     }
     fn settle(&mut self) {
-        for _ in 0..500 {
+        // Debug PNG compression can take several seconds on a busy machine.
+        for _ in 0..2000 {
             self.step(vec![]);
             if self.app.reader.idle() {
                 self.step(vec![]);
@@ -188,6 +189,44 @@ pub(super) fn reading_flow() {
         r.press(Key::R, Modifiers::CTRL);
         r.press(Key::Equals, Modifiers::CTRL);
         assert_eq!((r.app.page, r.app.rotation, r.app.zoom), (1, 1, 1.25));
+        let export = PathBuf::from(format!(
+            "target/m04-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let shortcut = Modifiers::CTRL | Modifiers::SHIFT;
+        r.press(Key::E, shortcut);
+        assert!(r.app.editor.blocked());
+        // Let the modal finish fading in and exercise the size selector.
+        for _ in 0..15 {
+            r.step(vec![]);
+        }
+        let small = pos2(398., 362.);
+        r.step(vec![Event::PointerMoved(small)]);
+        r.step(vec![mouse(small, true)]);
+        r.step(vec![mouse(small, false)]);
+        r.step(vec![Event::PointerMoved(pos2(700., 480.))]);
+        r.capture("m04-export-dialog");
+        r.press(Key::Escape, Modifiers::NONE);
+        assert!(!r.app.editor.blocked() && !r.app.editor.busy());
+        let decode = |path: &PathBuf| {
+            let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+            let mut reader = png::Decoder::new(file).read_info().unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!((info.width, info.height), (1024, 2048));
+            assert_eq!(info.color_type, png::ColorType::Rgba);
+            pixels
+        };
+        r.press(Key::E, shortcut);
+        r.app.queue_export(export.clone());
+        r.settle();
+        let clean = decode(&export);
+        assert!(!r.app.editor.dirty());
+        r.press(Key::Escape, Modifiers::NONE);
         r.press(Key::E, Modifiers::CTRL);
         let start = pos2(600., 242.);
         r.step(vec![Event::PointerMoved(start)]);
@@ -196,6 +235,30 @@ pub(super) fn reading_flow() {
         r.step(vec![mouse(pos2(650., 298.), false)]);
         r.settle();
         let bounds = r.app.pages[&1].as_ref().unwrap().marks[0].bounds;
+        r.press(Key::I, Modifiers::CTRL);
+        let ink = export.with_extension("ink.png");
+        r.press(Key::E, shortcut);
+        r.app.queue_export(ink.clone());
+        r.settle();
+        let marked = decode(&ink);
+        let changed = clean
+            .chunks_exact(4)
+            .zip(marked.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            (10..100_000).contains(&changed),
+            "Unexpected ink area {changed}"
+        );
+        assert!(r.app.editor.dirty() && r.app.night);
+        r.press(Key::Escape, Modifiers::NONE);
+        r.press(Key::E, shortcut);
+        r.app.queue_export(export.clone());
+        r.settle();
+        assert!(r.app.editor.blocked() && r.app.editor.dirty());
+        assert_eq!(decode(&export), clean);
+        r.press(Key::Escape, Modifiers::NONE);
+        r.press(Key::I, Modifiers::CTRL);
         let copy = PathBuf::from(format!(
             "target/rotated-{}-{}.pdf",
             std::process::id(),

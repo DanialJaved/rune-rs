@@ -418,17 +418,7 @@ impl Pdf {
                 bounds: [64, 64],
             })?;
         }
-        let tmp = dest.with_file_name(format!(
-            ".rune-{}-{}.tmp",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        let file =
-            File::create_new(&tmp).map_err(|_| "Cannot create a temporary PDF in that folder.")?;
-        let _cleanup = Temporary(tmp.clone());
+        let (tmp, file) = Temporary::create(dest)?;
         let mut sink = Sink {
             version: 1,
             write: block,
@@ -457,7 +447,7 @@ impl Pdf {
                 .sync_all()
                 .map_err(|_| "Could not finish writing the PDF.")?;
             drop(sink);
-            let verify = self.load_copy(&tmp)?;
+            let verify = self.load_copy(&tmp.0)?;
             if count(verify.0) != count(self.doc) {
                 return Err("Page count verification failed.");
             }
@@ -480,13 +470,32 @@ impl Pdf {
                 }
             }
         }
+        tmp.publish(dest)
+    }
+}
+pub(super) struct Temporary(PathBuf);
+impl Temporary {
+    pub(super) fn create(dest: &Path) -> ResultOf<(Self, File)> {
+        let tmp = dest.with_file_name(format!(
+            ".rune-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let file =
+            File::create_new(&tmp).map_err(|_| "Cannot create a temporary file in that folder.")?;
+        Ok((Self(tmp), file))
+    }
+    pub(super) fn publish(self, dest: &Path) -> ResultOf<()> {
         // MoveFileW never replaces an existing destination, even if another
         // window created it between the initial check and publication.
         use std::os::windows::ffi::OsStrExt;
         let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
         if unsafe {
             windows_sys::Win32::Storage::FileSystem::MoveFileW(
-                wide(&tmp).as_ptr(),
+                wide(&self.0).as_ptr(),
                 wide(dest).as_ptr(),
             )
         } == 0
@@ -500,7 +509,6 @@ pub(super) fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
     let m = path.metadata().ok()?;
     Some((m.len(), m.modified().ok()?))
 }
-struct Temporary(PathBuf);
 impl Drop for Temporary {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);

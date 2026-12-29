@@ -11,6 +11,12 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 - Ctrl+F starts a case-insensitive literal search. Use Enter or F3 to advance, Shift+F3 to go back and Esc to dismiss. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M04 page export
+
+Use File → Export page as PNG (Ctrl+Shift+E) to export the current page. Choose a long edge of 1024, 2048 or 4096 pixels, check the dimensions and choose an unused .png filename. Esc cancels the options dialog.
+
+The image includes the full rotated page and visible PDF annotations, including unsaved edits. Zoom, night mode, selection, search overlays and the sidebar are excluded. Comments are not expanded. The export is a flat image. Use Save as to keep editable annotations in a PDF. Rune refuses export when PDF copying is restricted.
+
 ## M03 reading modes
 
 - View → Single page (Ctrl+1) shows just the current page. Use Page Up/Down, left/right, thumbnails or search to change pages. Scroll within a zoomed page. At an edge, pause briefly and scroll again to turn the page. View → Continuous scrolling (Ctrl+1) restores the default layout.
@@ -48,9 +54,9 @@ $env:RUNE_TEST_CAPTURES = '1'
 if ($LASTEXITCODE) { throw "Offscreen reader check failed" }
 ```
 
-## Handoff after M03
+## Handoff after M04
 
-The M02 executable passed live Windows Open, Save As to an unused path, minimize, maximize, restore and close checks using Coastal Notes. M03 adds the two View commands above. The reader check covers both shortcuts, wheel gestures and zoomed scrolling. Print, text boxes and signatures remain disabled. Keep future changes in this standalone workspace.
+M02 passed live Windows Open, Save As, minimize, maximize, restore and close checks. M03 passed live reading mode checks. M04 uses the offscreen executable check for export options, cancellation, rotated PNGs with and without ink, night mode, overwrite refusal and unsaved state. It supplies paths directly. The PNG picker still needs a live check. Keep any live tests on the secondary monitor. Print, text boxes and signatures remain disabled.
 
 ## Local milestones
 

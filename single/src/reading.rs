@@ -44,6 +44,10 @@ impl Shell {
             return;
         };
         match reply {
+            Ok(Output::Exported(export, result)) => {
+                self.editor.exported(export, result);
+                ctx.request_repaint();
+            }
             Err(e) => self.error = Some(e),
             Ok(Output::Revised(result)) => {
                 if result.is_ok() {

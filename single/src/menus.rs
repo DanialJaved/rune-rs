@@ -5,6 +5,7 @@ use eframe::egui::*;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
     Save,
+    Export,
     ToolMode(Tool),
     Undo,
     Redo,
@@ -87,6 +88,14 @@ pub fn show(
                 "Save as…",
                 "Ctrl+Shift+S",
                 Save,
+                loaded && !editor.busy(),
+            );
+            item(
+                ui,
+                &mut action,
+                "Export page as PNG…",
+                "Ctrl+Shift+E",
+                Export,
                 loaded && !editor.busy(),
             );
             item(ui, &mut action, "Print…", "", Pending, false);
@@ -233,6 +242,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::Y => Some(Redo),
         Key::H => Some(ToolMode(Tool::Draw(Kind::Highlight))),
         Key::U => Some(ToolMode(Tool::Draw(Kind::Underline))),
+        Key::E if modifiers.shift => Some(Export),
         Key::E => Some(ToolMode(Tool::Draw(Kind::Ink))),
         Key::Num6 => Some(ToolMode(Tool::Draw(Kind::Note))),
         Key::F => Some(Find),
