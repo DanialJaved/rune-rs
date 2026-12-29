@@ -8,7 +8,7 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 - [x] M01–04 baseline: continuous and single-page reading, thumbnails, outline, local bookmarks, search, selection, editable markup, pen, notes, undo, verified PDF copies, night mode and PNG export.
 - [x] M05 navigation: jump history, screen and ten-page keys, select current page text, shortcut help.
-- [ ] Full screen, presentation, touch navigation and keep-awake behaviour.
+- [x] M06 F11, presentation, keyboard/click controls and neighbouring slide prefetch. Native fullscreen, touch and keep-awake still need device checks.
 - [ ] Match case, searchable result snippets, fast navigation and internal and confirmed web links.
 - [ ] Properties, font inventory, signature details, password prompts and permission handling.
 - [ ] Facing layouts, actual size, automatic and preset zoom, cursor anchoring, tile sharpness, prefetch and large-document latency.
@@ -20,4 +20,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M05 adds navigation. Next implement View full screen and presentation. See README for build, test and private sync instructions. Native PNG picker and physical trackpad still need live checks.
+M06 adds presentation. Next implement search results and case matching. See README for build, test and private sync instructions. Native PNG picker and physical trackpad still need live checks.

@@ -16,6 +16,8 @@ pub enum Action {
     Sidebar,
     FitPage,
     ToggleLayout,
+    Fullscreen,
+    Present,
     Night,
     FitWidth,
     ZoomIn,
@@ -107,6 +109,16 @@ pub fn show(
             item(ui, &mut action, "Close window", "Ctrl+W", Close, true);
         });
         ui.menu_button("View", |ui| {
+            item(ui, &mut action, "Full screen", "F11", Fullscreen, true);
+            item(
+                ui,
+                &mut action,
+                "Presentation",
+                "Ctrl+L",
+                Present,
+                loaded && !editor.busy(),
+            );
+            ui.separator();
             item(
                 ui,
                 &mut action,
@@ -264,10 +276,12 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::ArrowRight if loaded && modifiers.alt => Some(Forward),
         Key::W | Key::F4 if modifiers.ctrl => Some(Close),
         Key::F1 => Some(Help),
+        Key::F11 => Some(Fullscreen),
         Key::F9 if loaded => Some(Sidebar),
         Key::V if loaded && modifiers.alt => Some(Select),
         _ if !loaded || !modifiers.ctrl => None,
         Key::S => Some(Save),
+        Key::L => Some(Present),
         Key::A => Some(SelectPage),
         Key::X if modifiers.shift => Some(ToolMode(Tool::Draw(Kind::Strike))),
         Key::Z if modifiers.shift => Some(Redo),

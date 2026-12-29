@@ -8,6 +8,7 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 
 - Alt+Left/Right retraces page jumps. Left/Right or Ctrl+Page Up/Down turns a page. Shift+Page Up/Down jumps ten pages. Space and Shift+Space move by a screen. Page Up/Down scrolls by a screen in continuous mode and turns pages in single-page mode.
 - Ctrl+A selects text on the current page. Ctrl+Shift+N also opens Go to page. Ctrl+Shift+X strikes out text.
+- F11 toggles full screen. View → Presentation (Ctrl+L) shows one fitted page against black. Click to advance, right-click to go back or tap the left sixth of the screen to go back. Arrow keys, Space, Home and End work too. Click past the last page or press Esc to return to the last slide in reading view. Rune requests that Windows keep the display awake during presentation.
 
 - Scroll continuously using the wheel, trackpad or right scrollbar. The page indicator follows the viewport centre. Use arrows, Page Up/Down, Home/End and Ctrl+G for navigation.
 - F switches between fitting the page and fitting its width. View also contains zoom and rotation. Each page keeps its own aspect ratio.

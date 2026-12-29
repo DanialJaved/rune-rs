@@ -49,6 +49,12 @@ unsafe extern "system" fn frame(
     // Windows supplies NCCALCSIZE_PARAMS for nonzero wParam and signed
     // screen coordinates for hit testing, including on secondary displays.
     unsafe {
+        // Borderless full screen has no caption or resize strip.
+        if (msg == WM_NCHITTEST || msg == WM_NCCALCSIZE)
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == 0
+        {
+            return DefSubclassProc(hwnd, msg, w, l);
+        }
         if msg == WM_NCCALCSIZE && w != 0 {
             let params = l as *mut NCCALCSIZE_PARAMS;
             let top = (*params).rgrc[0].top;

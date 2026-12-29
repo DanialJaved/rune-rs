@@ -4,6 +4,7 @@ use rune_single::document;
 mod editor;
 mod find;
 mod layout;
+mod presentation;
 mod reading;
 struct Sheet {
     marks: Vec<document::Mark>,
@@ -60,6 +61,9 @@ struct Shell {
     path: Option<PathBuf>,
     page: i32,
     history: reading::History,
+    fullscreen: bool,
+    presenting: bool,
+    power: presentation::Power,
     count: i32,
     pages: std::collections::HashMap<i32, Option<Sheet>>,
     sizes: Vec<[f32; 2]>,
@@ -171,6 +175,9 @@ impl Shell {
             path: None,
             page: 0,
             history: Default::default(),
+            fullscreen: false,
+            presenting: false,
+            power: Default::default(),
             count: 0,
             pages: Default::default(),
             sizes: vec![],
@@ -337,6 +344,7 @@ impl Shell {
                                     ("Strikeout", "Ctrl+Shift+X"),
                                     ("Single / continuous", "Ctrl+1"),
                                     ("Night mode", "Ctrl+I"),
+                                    ("Full screen / present", "F11 / Ctrl+L"),
                                     ("Select text / copy", "Drag over text / Ctrl+C"),
                                     ("Bookmark", "Ctrl+B"),
                                     ("Turn page", "← / →"),
@@ -385,6 +393,11 @@ impl eframe::App for Shell {
         } = t;
         let area = ui.max_rect();
         let p = ui.painter().clone();
+        self.receive(&ctx);
+        if self.presenting {
+            self.slide(ui);
+            return;
+        }
         let canvas = Rect::from_min_max(pos2(area.left(), HEIGHT + 1.), area.max);
         p.rect_filled(area, 0, bg);
         p.rect_filled(
@@ -395,7 +408,6 @@ impl eframe::App for Shell {
         p.hline(area.x_range(), HEIGHT, Stroke::new(1., t.edge));
         mark(&p, pos2(18., 17.), 18.);
         let key = |k| ctx.input(|i| i.key_pressed(k));
-        self.receive(&ctx);
         let loaded = self.path.is_some() && self.error.is_none();
         let mut action = menus::show(
             ui,
@@ -411,7 +423,7 @@ impl eframe::App for Shell {
             action = Some(Action::Sidebar);
         }
         let right = area.right();
-        if self.owner.is_some() {
+        if self.owner.is_some() && !self.fullscreen {
             for (i, name) in ["Close", "Maximize or restore", "Minimize"]
                 .iter()
                 .enumerate()
@@ -538,6 +550,30 @@ impl eframe::App for Shell {
             action = None;
         }
         match action {
+            Some(Action::Fullscreen) => {
+                self.fullscreen = !self.fullscreen;
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.fullscreen));
+            }
+            Some(Action::Present)
+                if self.count > 0 && !self.editor.busy() && self.dialog.is_none() =>
+            {
+                self.presenting = true;
+                self.find.target = None;
+                self.editor.clear_position();
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
+                ctx.request_repaint();
+                return;
+            }
+            None if self.fullscreen
+                && key(Key::Escape)
+                && self.dialog.is_none()
+                && self.find.mode.is_none()
+                && !self.editor.blocked()
+                && self.editor.tool == editor::Tool::Read =>
+            {
+                self.fullscreen = false;
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+            }
             Some(Action::New) => {
                 if let Err(e) = new_window(None) {
                     self.notice = Some(e.to_string())

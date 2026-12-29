@@ -102,7 +102,7 @@ impl Shell {
                             )
                         }),
                     );
-                } else if self.request(req.page) == req {
+                } else if self.layout.key.is_some() && self.request(req.page) == req {
                     self.pages.insert(
                         req.page,
                         result.ok().map(|r| Sheet {
@@ -127,7 +127,7 @@ impl Shell {
             _ => {}
         }
     }
-    fn request(&self, page: i32) -> Request {
+    pub(super) fn request(&self, page: i32) -> Request {
         let size = self.layout.pages[page as usize].size * self.layout.key.unwrap().4;
         Request {
             path: self.path.clone().unwrap(),
