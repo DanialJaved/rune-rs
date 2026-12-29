@@ -1,9 +1,11 @@
 use super::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Default)]
 pub struct Sidebar {
     pub pane: usize,
+    pub selected: BTreeSet<i32>,
+    anchor: Option<i32>,
     pub bookmarks: BTreeMap<i32, String>,
     pub bookmark_action: Option<(i32, bool)>,
     pub thumbs: HashMap<i32, Option<TextureHandle>>,
@@ -71,6 +73,34 @@ pub fn toggle(ui: &mut Ui, palette: Palette) -> bool {
 }
 
 impl Sidebar {
+    fn pick(&mut self, n: i32, page: i32, mods: Modifiers) -> Option<i32> {
+        if mods.shift {
+            let from = *self.anchor.get_or_insert(page);
+            if !mods.ctrl {
+                self.selected.clear();
+            }
+            self.selected.extend(from.min(n)..=from.max(n));
+        } else if mods.ctrl {
+            if self.selected.is_empty() {
+                self.selected.insert(page);
+            }
+            if !self.selected.insert(n) {
+                self.selected.remove(&n);
+            }
+            self.anchor = Some(n);
+        } else {
+            self.clear_selection();
+            return Some(n);
+        }
+        if self.selected.is_empty() {
+            self.anchor = None;
+        }
+        None
+    }
+    fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+    }
     pub fn draw(
         &mut self,
         ui: &mut Ui,
@@ -102,10 +132,26 @@ impl Sidebar {
         p.text(
             pos2(15., top),
             Align2::LEFT_CENTER,
-            titles[self.pane],
+            if self.pane == 0 && !self.selected.is_empty() {
+                format!("{} selected", self.selected.len())
+            } else {
+                titles[self.pane].to_owned()
+            },
             FontId::proportional(14.),
             t.fg,
         );
+        if self.pane == 0 && !self.selected.is_empty() {
+            let c = pos2(area.right() - 27., top);
+            if button(
+                ui,
+                Rect::from_center_size(c, vec2(30., 28.)),
+                "Clear page selection",
+                t.hover,
+            ) {
+                self.clear_selection();
+            }
+            label(&p, c, "×", 18., t.fg);
+        }
         let body = Rect::from_min_max(
             pos2(area.left() + 1., top + 21.),
             pos2(area.right() - 1., bottom - 1.),
@@ -141,11 +187,19 @@ impl Sidebar {
                             WidgetInfo::labeled(Role::Button, true, format!("Page {}", n + 1))
                         });
                         if response.clicked() {
-                            select = Some(n)
+                            select = self.pick(n, page, ui.input(|i| i.modifiers));
                         }
                         let c = pos2(body.center().x, r.center().y - 12.);
                         let p = ui.painter();
-                        if response.hovered() {
+                        if self.selected.contains(&n) {
+                            p.rect_filled(r.shrink2(vec2(9., 2.)), 7, t.tint);
+                            let c = pos2(r.left() + 23., r.top() + 18.);
+                            p.circle_filled(c, 9., t.accent);
+                            p.add(Shape::line(
+                                vec![c + vec2(-4., 0.), c + vec2(-1., 3.), c + vec2(4., -3.)],
+                                Stroke::new(1.7, t.paper),
+                            ));
+                        } else if response.hovered() {
                             p.rect_filled(r.shrink2(vec2(9., 2.)), 7, t.hover);
                         }
                         match self.thumbs.get(&n) {

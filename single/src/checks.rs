@@ -905,6 +905,44 @@ pub(super) fn reading_flow() {
     open(&mut r, copy);
     assert_eq!(value(&r), "First line\nSecond line");
     r.capture("m30-reopened");
+    let pick = |r: &mut TestReader, n: i32, modifiers| {
+        let pos = pos2(100., 145. + n as f32 * 151.);
+        r.step(vec![
+            Event::ModifiersChanged(modifiers),
+            Event::PointerMoved(pos),
+        ]);
+        for pressed in [true, false] {
+            r.step(vec![Event::PointerButton {
+                pos,
+                pressed,
+                modifiers,
+                button: PointerButton::Primary,
+            }]);
+        }
+        r.step(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        r.settle();
+    };
+    pick(&mut r, 2, Modifiers::CTRL);
+    assert_eq!(r.app.side.selected, [0, 2].into());
+    pick(&mut r, 3, Modifiers::CTRL | Modifiers::SHIFT);
+    assert_eq!(r.app.side.selected, [0, 2, 3].into());
+    assert_eq!(r.app.page, 0);
+    r.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(r.app.page, 1);
+    assert_eq!(r.app.side.selected, [0, 2, 3].into());
+    r.capture("m31-pages");
+    pick(&mut r, 1, Modifiers::SHIFT);
+    assert_eq!(r.app.side.selected, [1, 2].into());
+    pick(&mut r, 1, Modifiers::CTRL);
+    assert_eq!(r.app.side.selected, [2].into());
+    r.click(pos2(185., 56.));
+    assert!(r.app.side.selected.is_empty());
+    assert_eq!(r.app.page, 1);
+    pick(&mut r, 3, Modifiers::SHIFT);
+    assert_eq!(r.app.side.selected, [1, 2, 3].into());
+    pick(&mut r, 0, Modifiers::NONE);
+    assert_eq!(r.app.page, 0);
+    assert!(r.app.side.selected.is_empty());
 }
 
 impl TestReader {
