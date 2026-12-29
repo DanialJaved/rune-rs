@@ -66,6 +66,7 @@ impl Shell {
             return;
         };
         match reply {
+            Ok(Output::Properties(props)) => self.properties = Some(props),
             Ok(Output::Exported(export, result)) => {
                 self.editor.exported(export, result);
                 ctx.request_repaint();
@@ -85,6 +86,7 @@ impl Shell {
                 ctx.request_repaint();
             }
             Ok(Output::Opened(info)) => {
+                self.properties = None;
                 self.history = Default::default();
                 self.sizes = info.sizes;
                 self.count = self.sizes.len() as i32;

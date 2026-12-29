@@ -45,6 +45,7 @@ pub struct Hit {
     pub end: usize,
 }
 pub enum Job {
+    Properties,
     Export(Export),
     Revise(Vec<Edit>),
     Save(PathBuf),
@@ -58,6 +59,7 @@ pub enum Job {
     },
 }
 pub enum Output {
+    Properties(Result<Properties, &'static str>),
     Exported(Export, Result<[usize; 2], &'static str>),
     Revised(Result<(), &'static str>),
     Saved(PathBuf, Result<(), &'static str>),
@@ -136,8 +138,10 @@ macro_rules! api {
 }
 mod annotations;
 mod export;
+mod properties;
 pub use annotations::{Change, Edit, Kind, Mark};
 pub use export::Export;
+pub use properties::Properties;
 impl Pdf {
     fn new() -> Result<Self, &'static str> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -161,6 +165,7 @@ impl Pdf {
 
     fn run(&mut self, job: Job) -> Reply {
         match job {
+            Job::Properties => Ok(Output::Properties(self.properties())),
             Job::Export(export) => {
                 let result = self.export_png(&export);
                 Ok(Output::Exported(export, result))
@@ -540,6 +545,14 @@ fn corpus() {
         [[480., 680.], [760., 380.], [500., 500.], [480., 680.]]
     );
     annotations::round_trip(&mut pdf);
+    let props = pdf.properties().unwrap();
+    assert!(!props.fonts.is_empty());
+    assert!(
+        props
+            .details
+            .iter()
+            .any(|(name, value)| *name == "Producer" && value.contains("ReportLab"))
+    );
     let mut export = Export {
         page: 0,
         rotation: 0,
@@ -558,6 +571,15 @@ fn corpus() {
         assert_eq!(matches(page, &text, "TIDE", false).len(), 1);
         assert!(matches(page, &text, "TIDE", true).is_empty());
     }
+    pdf.open(std::path::Path::new("../tests/corpus/form.pdf"))
+        .unwrap();
+    assert!(
+        pdf.properties()
+            .unwrap()
+            .details
+            .iter()
+            .any(|(label, value)| *label == "Form" && value == "AcroForm")
+    );
     pdf.open(std::path::Path::new("fixtures/NoText.pdf"))
         .unwrap();
     assert!(pdf.page_text(0).unwrap().is_empty());

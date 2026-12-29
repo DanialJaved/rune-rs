@@ -311,6 +311,24 @@ pub(super) fn reading_flow() {
     }
     r.settle();
     assert_eq!(r.app.count, 4);
+    r.press(Key::D, Modifiers::CTRL);
+    assert!(r.app.dialog == Some(Action::Properties));
+    assert!(
+        !r.app
+            .properties
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .fonts
+            .is_empty()
+    );
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m08-properties");
+    r.press(Key::Escape, Modifiers::NONE);
+    assert!(r.app.dialog.is_none());
     assert_eq!(r.app.pages.len(), 1);
     let first = r.app.pages[&0].as_ref().unwrap();
     let text = first.letters.iter().map(|l| l.value).collect::<String>();

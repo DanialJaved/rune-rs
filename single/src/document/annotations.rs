@@ -47,7 +47,7 @@ pub struct Edit {
     pub change: Change,
 }
 
-struct Owned(Handle, unsafe extern "C" fn(Handle));
+pub(super) struct Owned(pub(super) Handle, unsafe extern "C" fn(Handle));
 impl Drop for Owned {
     fn drop(&mut self) {
         unsafe { (self.1)(self.0) }
@@ -96,7 +96,7 @@ fn from_device(lib: &Library, page: Handle, rot: i32, pt: Pt) -> ResultOf<Pt> {
     }
 }
 impl Pdf {
-    fn page_handle(&self, doc: Handle, index: i32) -> ResultOf<Owned> {
+    pub(super) fn page_handle(&self, doc: Handle, index: i32) -> ResultOf<Owned> {
         unsafe {
             let lib = &self.lib;
             let load = api!(

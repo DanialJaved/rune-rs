@@ -5,6 +5,7 @@ mod editor;
 mod find;
 mod layout;
 mod presentation;
+mod properties;
 mod reading;
 struct Sheet {
     marks: Vec<document::Mark>,
@@ -61,6 +62,7 @@ struct Shell {
     path: Option<PathBuf>,
     page: i32,
     history: reading::History,
+    properties: Option<Result<document::Properties, &'static str>>,
     fullscreen: bool,
     presenting: bool,
     power: presentation::Power,
@@ -175,6 +177,7 @@ impl Shell {
             path: None,
             page: 0,
             history: Default::default(),
+            properties: None,
             fullscreen: false,
             presenting: false,
             power: Default::default(),
@@ -305,6 +308,10 @@ impl Shell {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
+        if self.dialog == Some(Action::Properties) {
+            self.properties_dialog(ctx);
+            return;
+        }
         if let Some(kind) = self.dialog {
             let mut shown = true;
             Window::new(if kind == Action::About {
@@ -332,6 +339,7 @@ impl Shell {
                                     ("Sidebar", "F9"),
                                     ("Save new PDF copy", "Ctrl+Shift+S"),
                                     ("Export page as PNG", "Ctrl+Shift+E"),
+                                    ("Document properties", "Ctrl+D"),
                                     ("Highlight / underline", "Ctrl+H / Ctrl+U"),
                                     ("Pen / note", "Ctrl+E / Ctrl+6"),
                                     ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
@@ -546,6 +554,9 @@ impl eframe::App for Shell {
             ctx.request_repaint();
         }
         self.editor.close(&ctx, action == Some(Action::Close));
+        if self.dialog == Some(Action::Properties) {
+            action = None;
+        }
         if self.editor.blocked() {
             action = None;
         }
@@ -580,6 +591,7 @@ impl eframe::App for Shell {
                 }
             }
             Some(Action::Help | Action::About) => self.dialog = action,
+            Some(Action::Properties) if self.count > 0 => self.dialog = action,
             Some(Action::Sidebar) => {
                 self.side.hidden = !self.side.hidden;
                 self.side.jump = true;

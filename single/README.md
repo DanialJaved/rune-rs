@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+File → Document properties (Ctrl+D) shows metadata, permissions, page measurements, file information and fonts. The font inventory checks the first 50 pages, including one level of form objects, up to 100,000 inspected objects. Dates are shown as recorded in the PDF. Signature details are informational only. Rune does not validate signatures.
+
 See the [WinUI parity ledger](PARITY.md) for remaining work and the latest handoff.
 
 - Alt+Left/Right retraces page jumps. Left/Right or Ctrl+Page Up/Down turns a page. Shift+Page Up/Down jumps ten pages. Space and Shift+Space move by a screen. Page Up/Down scrolls by a screen in continuous mode and turns pages in single-page mode.

@@ -11,7 +11,8 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M06 F11, presentation, keyboard/click controls and neighbouring slide prefetch. Native fullscreen, touch and keep-awake still need device checks.
 - [x] M07 case matching and a scrolling results list with clickable excerpts.
 - [ ] Internal and confirmed web links.
-- [ ] Properties, font inventory, signature details, password prompts and permission handling.
+- [x] M08 properties, bounded font inventory and reported signature metadata.
+- [ ] Signature coverage, password prompts and permission handling.
 - [ ] Facing layouts, actual size, automatic and preset zoom, cursor anchoring, tile sharpness, prefetch and large-document latency.
 - [ ] Named persistent bookmarks, recents and thumbnails, position/session restore, reopen, settings, themes, Vim keys and command palette.
 - [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
@@ -21,4 +22,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M07 adds search results. Next implement document properties. See README for build, test and private sync instructions. Native PNG picker and physical trackpad still need live checks.
+M08 adds properties. Next implement links. See README for build, test and private sync instructions. Native PNG picker, signed PDFs and physical trackpad still need live checks.

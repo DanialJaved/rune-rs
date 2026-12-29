@@ -6,6 +6,7 @@ use eframe::egui::*;
 pub enum Action {
     Save,
     Export,
+    Properties,
     ToolMode(Tool),
     Undo,
     Redo,
@@ -105,6 +106,14 @@ pub fn show(
                 loaded && !editor.busy(),
             );
             item(ui, &mut action, "Print…", "", Pending, false);
+            item(
+                ui,
+                &mut action,
+                "Document properties…",
+                "Ctrl+D",
+                Properties,
+                loaded,
+            );
             ui.separator();
             item(ui, &mut action, "Close window", "Ctrl+W", Close, true);
         });
@@ -281,6 +290,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::V if loaded && modifiers.alt => Some(Select),
         _ if !loaded || !modifiers.ctrl => None,
         Key::S => Some(Save),
+        Key::D => Some(Properties),
         Key::L => Some(Present),
         Key::A => Some(SelectPage),
         Key::X if modifiers.shift => Some(ToolMode(Tool::Draw(Kind::Strike))),
