@@ -754,7 +754,7 @@ pub(super) fn reading_flow() {
         r.step(vec![]);
     }
     r.capture("m25-format");
-    r.click(pos2(370., 397.));
+    r.click(pos2(576., 139.));
     r.press(Key::Enter, Modifiers::CTRL);
     assert_eq!(field(&r, 0).value, "Ada Lovelace");
     assert_eq!(field(&r, 0).style().unwrap().0, 0);
@@ -793,7 +793,11 @@ pub(super) fn reading_flow() {
     r.settle();
     r.click(point(&r, 1));
     r.step(vec![Event::Text("Saffron".into())]);
-    r.press(Key::Enter, Modifiers::CTRL);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m28-inline");
+    r.press(Key::Enter, Modifiers::NONE);
     assert_eq!(field(&r, 1).value, "Saffron");
     r.click(point(&r, 2));
     assert!(r.app.editor.blocked());
@@ -820,6 +824,16 @@ pub(super) fn reading_flow() {
     r.press(Key::Enter, Modifiers::NONE);
     assert!(r.app.editor.blocked());
     r.press(Key::Escape, Modifiers::NONE);
+    r.press(Key::R, Modifiers::CTRL);
+    r.click(point(&r, 1));
+    assert!(r.app.editor.blocked());
+    r.step(vec![Event::Text("cancelled".into())]);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m28-rotated");
+    r.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(field(&r, 1).value, "Saffron");
 }
 
 impl TestReader {

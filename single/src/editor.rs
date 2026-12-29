@@ -70,6 +70,7 @@ pub struct Editor {
     draft: Option<Draft>,
     field: Option<FieldDraft>,
     pub field_focus: Option<(i32, i32)>,
+    field_area: Option<Rect>,
     confirm: bool,
     discard: bool,
     message: Option<String>,
@@ -101,6 +102,7 @@ impl Editor {
                 );
             }
         } else {
+            self.field_area = None;
             self.field = Some(FieldDraft {
                 page,
                 field: a.clone(),
@@ -109,6 +111,20 @@ impl Editor {
                 choice: a.choice,
                 focus: true,
             });
+        }
+    }
+    pub fn locate_field(&mut self, page: i32, rect: Rect, view: Rect, rotation: i32) {
+        let Some(d) = &self.field else { return };
+        if d.page != page || d.field.kind != 6 || d.field.multiline || rotation != 0 {
+            return;
+        }
+        let [a, b, c, e] = d.field.bounds;
+        let area = Rect::from_min_max(
+            rect.min + vec2(a, b) * rect.size(),
+            rect.min + vec2(c, e) * rect.size(),
+        );
+        if view.contains_rect(area) && area.width() >= 96. && area.height() >= 15. {
+            self.field_area = Some(area);
         }
     }
     pub fn clear_position(&mut self) {
@@ -186,6 +202,7 @@ impl Editor {
                     self.history = h;
                     self.clear_position();
                     self.draft = None;
+                    self.field_area = None;
                     self.field = None;
                 }
                 Err(s) => self.message = Some(s.into()),
@@ -315,21 +332,61 @@ impl Editor {
         } else if let Some(d) = &mut self.field {
             let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
             let mut apply = ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
-            Modal::new(Id::unique("form value")).show(ctx, |ui| {
-                ui.set_width((ctx.content_rect().width() - 60.).clamp(160., 380.));
-                ui.heading("Fill form");
-                ui.label(&d.field.name);
+            let screen = ctx.content_rect();
+            let inline = self.field_area.take().filter(|area| {
+                let w = area
+                    .width()
+                    .max(if d.style.is_some() { 320. } else { 210. });
+                area.left() + w + 12. <= screen.right() && area.bottom() + 110. <= screen.bottom()
+            });
+            let id = Id::unique("form value");
+            let modal = if let Some(area) = inline {
+                Modal::new(id).backdrop_color(Color32::TRANSPARENT).area(
+                    Area::new(id)
+                        .order(Order::Foreground)
+                        .sense(Sense::hover())
+                        .fixed_pos(area.min - vec2(6., 6.))
+                        .default_size(vec2(area.width(), 110.)),
+                )
+            } else {
+                Modal::new(id)
+            };
+            modal.show(ctx, |ui| {
+                if let Some(area) = inline {
+                    ui.set_width(
+                        area.width()
+                            .max(if d.style.is_some() { 320. } else { 210. }),
+                    );
+                } else {
+                    ui.set_width((screen.width() - 60.).clamp(160., 380.));
+                    ui.heading("Fill form");
+                    ui.label(&d.field.name);
+                }
                 let changed = if d.field.kind == 6 {
                     let edit = if d.field.multiline {
                         TextEdit::multiline(&mut d.text).desired_rows(4)
                     } else {
                         TextEdit::singleline(&mut d.text)
                     };
-                    let response = ui.add(
-                        edit.id_salt((d.page, d.field.index))
-                            .desired_width(f32::INFINITY)
-                            .char_limit(8000),
-                    );
+                    let edit = edit
+                        .id(id.with((d.page, d.field.index)))
+                        .desired_width(f32::INFINITY)
+                        .char_limit(8000);
+                    let response = if let Some(area) = inline {
+                        ui.add_sized(
+                            area.size(),
+                            edit.align(Align2::LEFT_CENTER)
+                                .font(FontId::proportional((area.height() * 0.55).clamp(13., 28.))),
+                        )
+                    } else {
+                        ui.add(edit)
+                    };
+                    if !d.field.multiline
+                        && response.lost_focus()
+                        && ctx.input(|i| i.key_pressed(Key::Enter))
+                    {
+                        apply = true;
+                    }
                     if d.focus {
                         response.request_focus();
                         d.focus = false;
@@ -389,6 +446,7 @@ impl Editor {
             });
             if !self.busy() {
                 if cancel {
+                    self.field_area = None;
                     self.field = None
                 } else if apply {
                     let d = self.field.as_ref().unwrap();

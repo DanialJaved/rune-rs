@@ -754,6 +754,7 @@ impl Shell {
                             }
                         }
                     }
+                    self.editor.locate_field(page, r, view, self.rotation);
                     if reading
                         && !on_field
                         && !self.find.select_mode
