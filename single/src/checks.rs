@@ -953,6 +953,47 @@ pub(super) fn reading_flow() {
     pick(&mut r, 0, Modifiers::NONE);
     assert_eq!(r.app.page, 0);
     assert!(r.app.side.selected.is_empty());
+    let original = PathBuf::from("fixtures/Coastal Notes.pdf");
+    let bytes = std::fs::read(&original).unwrap();
+    r.app.state_root = None;
+    open(&mut r, original.clone());
+    let sizes = r.app.sizes.clone();
+    r.app.set_bookmark(0, Some("Start".into()));
+    pick(&mut r, 2, Modifiers::CTRL);
+    let from = pos2(100., 145.);
+    let to = pos2(100., 640.);
+    r.step(vec![Event::PointerMoved(from), mouse(from, true)]);
+    r.step(vec![Event::PointerMoved(to)]);
+    r.capture("m33-drop");
+    r.step(vec![mouse(to, false)]);
+    r.settle();
+    let moved = vec![sizes[1], sizes[3], sizes[0], sizes[2]];
+    assert_eq!(r.app.sizes, moved);
+    assert_eq!(r.app.side.bookmarks[&2], "Start");
+    assert_eq!(r.app.editor.source_page(2), 0);
+    assert_eq!(r.app.side.chapters[0].page, Some(2));
+    assert_eq!(r.app.side.selected, [2, 3].into());
+    r.capture("m33-moved");
+    r.press(Key::Z, Modifiers::CTRL);
+    assert_eq!(r.app.sizes, sizes);
+    assert_eq!(r.app.side.bookmarks[&0], "Start");
+    assert!(!r.app.editor.dirty());
+    r.press(Key::Y, Modifiers::CTRL);
+    assert_eq!(r.app.sizes, moved);
+    let path = PathBuf::from(format!(
+        "target/m33-{}.pdf",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    r.app.editor.queue_save(path.clone());
+    r.settle();
+    assert!(!r.app.editor.dirty());
+    assert_eq!(std::fs::read(original).unwrap(), bytes);
+    open(&mut r, path);
+    assert_eq!(r.app.sizes, moved);
+    assert_eq!(r.app.side.chapters[0].page, Some(2));
 }
 
 impl TestReader {

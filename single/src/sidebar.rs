@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub struct Sidebar {
     pub pane: usize,
     pub selected: BTreeSet<i32>,
-    anchor: Option<i32>,
+    pub anchor: Option<i32>,
+    pub dropped: Option<(i32, i32)>,
     pub bookmarks: BTreeMap<i32, String>,
     pub bookmark_action: Option<(i32, bool)>,
     pub thumbs: HashMap<i32, Option<TextureHandle>>,
@@ -181,11 +182,30 @@ impl Sidebar {
                     }
                     for i in range {
                         let n = i as i32;
-                        let (r, response) =
-                            ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
+                        let (r, response) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), row),
+                            Sense::click_and_drag(),
+                        );
                         response.widget_info(|| {
                             WidgetInfo::labeled(Role::Button, true, format!("Page {}", n + 1))
                         });
+                        if (response.dragged_by(PointerButton::Primary)
+                            || response.drag_stopped_by(PointerButton::Primary))
+                            && let Some(pt) = response.interact_pointer_pos()
+                            && body.contains(pt)
+                        {
+                            let at = (n + ((pt.y - r.top()) / row).round() as i32).clamp(0, count);
+                            let y = (r.top() + (at - n) as f32 * row)
+                                .clamp(body.top() + 2., body.bottom() - 2.);
+                            ui.painter().hline(
+                                body.shrink(10.).x_range(),
+                                y,
+                                Stroke::new(3., t.accent),
+                            );
+                            if response.drag_stopped() {
+                                self.dropped = Some((n, at));
+                            }
+                        }
                         if response.clicked() {
                             select = self.pick(n, page, ui.input(|i| i.modifiers));
                         }

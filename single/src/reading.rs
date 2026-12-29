@@ -93,6 +93,7 @@ impl Shell {
             Err(e) => self.error = Some(e),
             Ok(Output::Revised(result)) => {
                 if result.is_ok() {
+                    self.remap_pages();
                     self.pages.clear();
                     self.side.thumbs.clear();
                     self.find.selection = None;
@@ -223,6 +224,9 @@ impl Shell {
             let width = (canvas.width() * 0.21).clamp(164., 212.);
             let panel = Rect::from_min_size(canvas.min, vec2(width, canvas.height()));
             let (select, missing) = self.side.draw(ui, panel, t, self.page, self.count);
+            if let Some((n, at)) = self.side.dropped.take() {
+                self.drop_pages(n, at);
+            }
             if let Some((n, remove)) = self.side.bookmark_action.take() {
                 if remove {
                     self.set_bookmark(n, None);

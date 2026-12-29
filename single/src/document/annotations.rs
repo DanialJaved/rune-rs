@@ -56,6 +56,8 @@ pub struct Mark {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
+    // Edit.page is the block's first index after removal.
+    MovePages(Vec<i32>),
     Fill(i32, String, Fill),
     Markup(Kind, Vec<[f32; 4]>, Paint),
     Ink(Vec<Pt>, Paint),
@@ -315,6 +317,7 @@ impl Pdf {
         unsafe {
             let mut pixels = None;
             let kind = match &edit.change {
+                Change::MovePages(_) => unreachable!(),
                 Change::Fill(..) => return self.fill_group(doc, p, edit, changed),
                 Change::Picture(..) => Kind::Picture,
                 Change::PlacePicture(index, ..) => {
@@ -532,6 +535,7 @@ impl Pdf {
                     self.set_note(h, text)?;
                 }
                 Change::Fill(..)
+                | Change::MovePages(_)
                 | Change::Picture(..)
                 | Change::PlacePicture(..)
                 | Change::Text(..)
@@ -561,7 +565,18 @@ impl Pdf {
             {
                 return Err("Form filling is restricted.");
             }
-            if allowed & 32 == 0 && edits.iter().any(|e| !matches!(e.change, Change::Fill(..))) {
+            if allowed & (8 | 1024) == 0
+                && edits
+                    .iter()
+                    .any(|e| matches!(e.change, Change::MovePages(_)))
+            {
+                return Err("This document restricts page assembly.");
+            }
+            if allowed & 32 == 0
+                && edits
+                    .iter()
+                    .any(|e| !matches!(e.change, Change::Fill(..) | Change::MovePages(_)))
+            {
                 return Err("This document restricts annotations.");
             }
             let signatures = api!(
@@ -573,10 +588,45 @@ impl Pdf {
                 return Err("Editing digitally signed PDFs is unavailable.");
             }
         }
-        let mut changed = edits.iter().map(|e| e.page).collect();
+        let mut changed = std::collections::BTreeSet::new();
+        let mut reordered = false;
         for edit in edits {
-            self.apply(candidate.0, edit, &mut changed)?;
+            if let Change::MovePages(indices) = &edit.change {
+                unsafe {
+                    let lib = &self.lib;
+                    let count = api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32);
+                    let total = count(candidate.0);
+                    if indices.is_empty()
+                        || indices.iter().any(|n| !(0..total).contains(n))
+                        || indices.windows(2).any(|p| p[0] >= p[1])
+                        || !(0..=total - indices.len() as i32).contains(&edit.page)
+                    {
+                        return Err("Invalid page move.");
+                    }
+                    let move_pages = api!(
+                        lib,
+                        FPDF_MovePages,
+                        unsafe extern "C" fn(Handle, *const i32, u32, i32) -> i32
+                    );
+                    if move_pages(
+                        candidate.0,
+                        indices.as_ptr(),
+                        indices.len() as u32,
+                        edit.page,
+                    ) == 0
+                        || count(candidate.0) != total
+                    {
+                        return Err("PDFium could not move these pages.");
+                    }
+                    changed.extend(0..total);
+                    reordered = true;
+                }
+            } else {
+                changed.insert(edit.page);
+                self.apply(candidate.0, edit, &mut changed)?;
+            }
         }
+        self.reordered = reordered;
         std::mem::swap(&mut self.doc, &mut candidate.0);
         self.changed = changed;
         Ok(())
@@ -691,7 +741,7 @@ impl Pdf {
                 None => self.changed.iter().map(|&n| (n, n)).collect(),
             };
             for (n, m) in pairs {
-                if pages.is_some() {
+                if pages.is_some() || self.reordered {
                     let preview = |doc, page| {
                         self.render_doc(
                             doc,
@@ -719,9 +769,7 @@ impl Pdf {
                         || a.size != b.size
                         || a.rgba != b.rgba
                     {
-                        return Err(
-                            "Extracted page size or appearance changed. No PDF was published.",
-                        );
+                        return Err("Page size or appearance changed. No PDF was published.");
                     }
                 }
                 let a = self.page_handle(self.doc, n)?;
@@ -867,6 +915,30 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     });
     pdf.revise(&changes).unwrap();
     assert!(pdf.save_copy(&source).is_err());
+    let moved = copy.with_extension("moved.pdf");
+    let mut reordered = changes.clone();
+    reordered.push(Edit {
+        page: 2,
+        rotation: 0,
+        change: Change::MovePages(vec![0, 2]),
+    });
+    pdf.revise(&reordered).unwrap();
+    pdf.save_copy(&moved).unwrap();
+    let reopened = pdf.load_copy(&moved).unwrap();
+    assert_eq!(
+        pdf.render_doc(
+            reopened.0,
+            &Request {
+                page: 2,
+                ..req.clone()
+            }
+        )
+        .unwrap()
+        .marks[4]
+            .contents,
+        "Review — Å"
+    );
+    pdf.revise(&changes).unwrap();
     let extracted = copy.with_extension("pages.pdf");
     for invalid in [&[][..], &[-1], &[4], &[2, 1], &[0, 0]] {
         assert!(pdf.write_pdf(&extracted, Some(invalid)).is_err());

@@ -56,6 +56,7 @@ struct Draft {
 pub struct Editor {
     pub tool: Tool,
     history: History,
+    source_order: Vec<i32>,
     saved: Vec<Edit>,
     pending: Option<History>,
     save: Option<(PathBuf, Option<Vec<i32>>)>,
@@ -136,6 +137,9 @@ impl Editor {
         self.selected = None;
         self.drag = None;
         self.stroke = None;
+    }
+    pub fn source_page(&self, n: i32) -> i32 {
+        self.source_order.get(n as usize).copied().unwrap_or(n)
     }
     pub fn can_undo(&self) -> bool {
         !self.busy() && !self.history.edits.is_empty()
@@ -698,6 +702,88 @@ impl Shell {
                 );
             }
         }
+    }
+    pub(super) fn drop_pages(&mut self, n: i32, at: i32) {
+        if self.editor.busy() || self.editor.blocked() || self.rename.is_some() {
+            return;
+        }
+        let pages = if self.side.selected.contains(&n) {
+            self.extraction_pages()
+        } else {
+            vec![n]
+        };
+        let dest = at - pages.partition_point(|&i| i < at) as i32;
+        if pages.iter().enumerate().any(|(i, &p)| p != dest + i as i32) {
+            self.editor.add(dest, 0, Change::MovePages(pages));
+        }
+    }
+
+    // Reconstruct stable page identities from the accepted history, including undo.
+    pub(super) fn remap_pages(&mut self) {
+        let Some(next) = &self.editor.pending else {
+            return;
+        };
+        let prev = &self.editor.history.edits;
+        let delta = if next.edits.len() > prev.len() {
+            next.edits.last()
+        } else {
+            prev.last()
+        };
+        if !matches!(delta.map(|e| &e.change), Some(Change::MovePages(_))) {
+            return;
+        }
+        let mut order: Vec<_> = (0..self.count).collect();
+        for edit in &next.edits {
+            if let Change::MovePages(indices) = &edit.change {
+                let moved: Vec<_> = indices.iter().map(|&i| order[i as usize]).collect();
+                let mut i = 0;
+                order.retain(|_| {
+                    let keep = indices.binary_search(&i).is_err();
+                    i += 1;
+                    keep
+                });
+                let at = edit.page as usize;
+                order.splice(at..at, moved);
+            }
+        }
+        let mut positions = vec![0; order.len()];
+        for (i, &id) in order.iter().enumerate() {
+            positions[id as usize] = i as i32;
+        }
+        let map = |n: i32| positions[self.editor.source_page(n) as usize];
+        let mut sizes = self.sizes.clone();
+        for i in 0..self.count {
+            sizes[map(i) as usize] = self.sizes[i as usize];
+        }
+        self.sizes = sizes;
+        self.page = map(self.page);
+        self.side.selected = self.side.selected.iter().copied().map(map).collect();
+        self.side.anchor = self.side.anchor.map(map);
+        self.side.bookmarks = std::mem::take(&mut self.side.bookmarks)
+            .into_iter()
+            .map(|(i, v)| (map(i), v))
+            .collect();
+        for chapter in &mut self.side.chapters {
+            chapter.page = chapter.page.map(map);
+        }
+        for n in self
+            .history
+            .back
+            .iter_mut()
+            .chain(&mut self.history.forward)
+        {
+            *n = map(*n);
+        }
+        self.editor.source_order = order;
+        self.side.jump = true;
+        self.layout = Default::default();
+        self.find = Default::default();
+        self.properties = None;
+        self.link_page = None;
+        self.rename = None;
+        self.editor.scan = None;
+        self.editor.destination = None;
+        self.editor.field_focus = None;
     }
     pub(super) fn extraction_pages(&self) -> Vec<i32> {
         if self.side.selected.is_empty() {

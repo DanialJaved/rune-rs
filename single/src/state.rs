@@ -96,7 +96,8 @@ impl Shell {
             return;
         }
         if let (Some(root), Some(path)) = (&self.state_root, &self.path) {
-            let file = document_dir(root, path).join(format!("{n}.mark"));
+            let file =
+                document_dir(root, path).join(format!("{}.mark", self.editor.source_page(n)));
             let result = match &name {
                 Some(text) => write(&file, text),
                 None => match fs::remove_file(file) {

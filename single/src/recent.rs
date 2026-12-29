@@ -118,7 +118,12 @@ impl Shell {
         }
         let view = format!(
             "{} {} {:?} {} {:?} {} {fraction}",
-            self.page, self.rotation, self.fit, self.zoom, self.spread, self.single_page
+            self.editor.source_page(self.page),
+            self.rotation,
+            self.fit,
+            self.zoom,
+            self.spread,
+            self.single_page
         );
         state::write(&state::document_dir(root, path).join("view"), &view)?;
         state::write(

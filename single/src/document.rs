@@ -136,6 +136,7 @@ impl Reader {
 }
 type Handle = *mut c_void;
 struct Pdf {
+    reordered: bool,
     original: Option<(u64, std::time::SystemTime)>,
     changed: std::collections::BTreeSet<i32>,
     lib: Library,
@@ -176,6 +177,7 @@ impl Pdf {
             let init = api!(lib, FPDF_InitLibrary, unsafe extern "C" fn());
             init();
             Ok(Self {
+                reordered: false,
                 original: None,
                 changed: Default::default(),
                 lib,
@@ -291,6 +293,7 @@ impl Pdf {
             self.path = path.into();
             self.original = annotations::stamp(path);
             self.changed.clear();
+            self.reordered = false;
             let n = count(doc);
             if n <= 0 {
                 return Err("No pages in this PDF");
