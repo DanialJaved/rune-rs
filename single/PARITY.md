@@ -14,7 +14,8 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M08 properties, bounded font inventory and reported signature metadata.
 - [ ] Signature coverage, password prompts and permission handling.
 - [x] M10 actual size, automatic and preset zoom, percentage control and zoom anchor. Keep Ctrl+1 for layout and Ctrl+Shift+1 for actual size.
-- [ ] Facing layouts, tile sharpness, prefetch and large-document latency.
+- [x] M11 facing layouts with optional separate cover in continuous and paged modes.
+- [ ] Tile sharpness, prefetch and large-document latency.
 - [ ] Named persistent bookmarks, recents and thumbnails, position/session restore, reopen, settings, themes, Vim keys and command palette.
 - [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
@@ -23,4 +24,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M10 adds zoom modes. Next implement facing layouts. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.
+M11 adds facing layouts. Next implement the command palette. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.

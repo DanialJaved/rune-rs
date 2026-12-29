@@ -15,7 +15,7 @@ struct Sheet {
 }
 mod menus;
 mod sidebar;
-use layout::Fit;
+use layout::{Fit, Spread};
 use menus::Action;
 use sidebar::Sidebar;
 use std::process::Command;
@@ -77,6 +77,7 @@ struct Shell {
     error: Option<&'static str>,
     fit: Fit,
     single_page: bool,
+    spread: Spread,
     night: bool,
     last_wheel: Option<f64>,
     scroll: f64,
@@ -193,6 +194,7 @@ impl Shell {
             error: None,
             fit: Fit::Page,
             single_page: false,
+            spread: Spread::Single,
             night: false,
             last_wheel: None,
             scroll: 0.,
@@ -247,7 +249,8 @@ impl Shell {
         for dir in [-1, 1] {
             let d = dir as f32;
             let at = c + vec2(-68. + d * 54., 0.);
-            let active = (0..self.count).contains(&(self.page + dir));
+            let next = self.spread.adjacent(self.page, self.count, dir);
+            let active = next != self.page;
             if button(
                 ui,
                 Rect::from_center_size(at, vec2(26., 28.)),
@@ -259,7 +262,7 @@ impl Shell {
                 t.hover,
             ) && active
             {
-                self.page += dir;
+                self.page = next;
             }
             p.add(Shape::line(
                 vec![
@@ -368,6 +371,7 @@ impl Shell {
                                     ("Select page text", "Ctrl+A"),
                                     ("Strikeout", "Ctrl+Shift+X"),
                                     ("Single / continuous", "Ctrl+1"),
+                                    ("Facing / separate cover", "Ctrl+3 / Ctrl+4"),
                                     ("Actual size", "Ctrl+Shift+1"),
                                     ("Night mode", "Ctrl+I"),
                                     ("Full screen / present", "F11 / Ctrl+L"),
@@ -444,6 +448,7 @@ impl eframe::App for Shell {
             self.single_page,
             self.night,
             &self.history,
+            self.spread,
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);

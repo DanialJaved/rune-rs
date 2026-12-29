@@ -19,6 +19,8 @@ pub enum Action {
     AutoZoom,
     Preset(u16),
     ToggleLayout,
+    Facing,
+    Cover,
     Fullscreen,
     Present,
     Night,
@@ -76,6 +78,7 @@ pub fn show(
     single_page: bool,
     night: bool,
     history: &super::reading::History,
+    spread: super::Spread,
 ) -> Option<Action> {
     let mut action = None;
     let mut bar = ui.new_child(
@@ -202,10 +205,38 @@ pub fn show(
                 if single_page {
                     "Continuous scrolling"
                 } else {
-                    "Single page"
+                    if spread == super::Spread::Single {
+                        "Single page"
+                    } else {
+                        "One spread at a time"
+                    }
                 },
                 "Ctrl+1",
                 ToggleLayout,
+                loaded,
+            );
+            item(
+                ui,
+                &mut action,
+                if spread == super::Spread::Single {
+                    "Facing pages"
+                } else {
+                    "One page across"
+                },
+                "Ctrl+3",
+                Facing,
+                loaded,
+            );
+            item(
+                ui,
+                &mut action,
+                if spread == super::Spread::Cover {
+                    "Pair first two pages"
+                } else {
+                    "Separate cover"
+                },
+                "Ctrl+4",
+                Cover,
                 loaded,
             );
             item(
@@ -337,6 +368,8 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::Num1 => Some(ToggleLayout),
         Key::I => Some(Night),
         Key::Num2 => Some(FitWidth),
+        Key::Num3 => Some(Facing),
+        Key::Num4 => Some(Cover),
         Key::Plus | Key::Equals => Some(ZoomIn),
         Key::Minus => Some(ZoomOut),
         _ => None,

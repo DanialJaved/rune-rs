@@ -76,10 +76,15 @@ impl Shell {
             self.page = (self.page + 1).min(self.count - 1);
         }
         let dpi = ctx.pixels_per_point();
-        if self
-            .layout
-            .update(&self.sizes, area.size(), Fit::Page, 1., self.rotation, dpi)
-        {
+        if self.layout.update(
+            &self.sizes,
+            area.size(),
+            Fit::Page,
+            1.,
+            self.rotation,
+            dpi,
+            Spread::Single,
+        ) {
             self.pages.clear();
         }
         self.pages.retain(|n, _| (*n - self.page).abs() <= 1);

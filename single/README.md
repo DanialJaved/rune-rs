@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+View → Facing pages (Ctrl+3) pairs pages side by side. Separate cover (Ctrl+4) shows the first page alone and pairs the rest. Ctrl+1 switches between continuous scrolling and one spread at a time. Click a page in the active spread to target it for export or bookmarking. Presentation always shows one page.
+
 View → Zoom presets offers 50% to 400% and Automatic, which fits width up to 100%. Ctrl+Shift+1 or clicking the zoom percentage sets actual size (one logical pixel per PDF point, as in Rune WinUI). Pinch or use Ctrl+wheel to zoom around the pointer. The percentage is hidden in narrow reading areas.
 
 Click an embedded page link to jump and use Alt+Left to return. Web links require confirmation. Only HTTP and HTTPS with printable ASCII addresses are supported. Other PDF actions are ignored. Use Alt+V to select linked text without following it.

@@ -53,7 +53,7 @@ impl Shell {
             return (0., self.layout.max, self.layout.width);
         }
         let n = self.page as usize;
-        let size = self.layout.pages[n].size;
+        let size = self.layout.pages[n].row_size;
         (
             self.layout.jump(n, view.height()),
             (size.y - view.height()).max(0.) as f64,
@@ -86,6 +86,7 @@ impl Shell {
                 ctx.request_repaint();
             }
             Ok(Output::Opened(info)) => {
+                self.layout = Default::default();
                 self.properties = None;
                 self.history = Default::default();
                 self.sizes = info.sizes;
@@ -155,6 +156,20 @@ impl Shell {
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let dpi = ctx.pixels_per_point();
         let old = self.page;
+        if action == Some(Action::Facing) {
+            self.spread = if self.spread == Spread::Single {
+                Spread::Facing
+            } else {
+                Spread::Single
+            };
+        }
+        if action == Some(Action::Cover) {
+            self.spread = if self.spread == Spread::Cover {
+                Spread::Facing
+            } else {
+                Spread::Cover
+            };
+        }
         if let Some(page) = self.link_page.take() {
             self.page = page;
             self.find.target = None;
@@ -260,10 +275,10 @@ impl Shell {
                     .map(|last| (self.page, 0, last));
             }
             if key(Key::ArrowLeft) {
-                self.page -= 1;
+                self.page = self.spread.adjacent(self.page, self.count, -1);
             }
             if key(Key::ArrowRight) {
-                self.page += 1;
+                self.page = self.spread.adjacent(self.page, self.count, 1);
             }
             let turn = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
@@ -285,7 +300,7 @@ impl Shell {
                 if key != Key::Space && m.shift {
                     self.page += dir * 10;
                 } else if key != Key::Space && (m.ctrl || self.single_page) {
-                    self.page += dir;
+                    self.page = self.spread.adjacent(self.page, self.count, dir);
                 } else {
                     let (origin, span, _) = if self.layout.pages.is_empty() {
                         (0., 0., 0.)
@@ -296,7 +311,7 @@ impl Shell {
                         && ((dir > 0 && self.scroll >= origin + span)
                             || (dir < 0 && self.scroll <= origin))
                     {
-                        self.page += dir;
+                        self.page = self.spread.adjacent(self.page, self.count, dir);
                     } else {
                         self.scroll += dir as f64 * view.height() as f64 * 0.9;
                     }
@@ -362,6 +377,7 @@ impl Shell {
             self.zoom,
             self.rotation,
             dpi,
+            self.spread,
         );
         if changed {
             self.pages.clear();
@@ -387,11 +403,13 @@ impl Shell {
                     .replace(time)
                     .is_none_or(|last| time - last > 0.18);
                 let (top, span, _) = self.scroll_limits(view);
-                if fresh && delta < 0. && self.scroll >= top + span && self.page + 1 < self.count {
-                    self.page += 1;
+                let dir = if delta < 0. { 1 } else { -1 };
+                let next = self.spread.adjacent(self.page, self.count, dir);
+                if fresh && delta < 0. && self.scroll >= top + span && next != self.page {
+                    self.page = next;
                     jump = true;
-                } else if fresh && delta > 0. && self.scroll <= top && self.page > 0 {
-                    self.page -= 1;
+                } else if fresh && delta > 0. && self.scroll <= top && next != self.page {
+                    self.page = next;
                     backwards = true;
                     jump = true;
                 }
@@ -408,21 +426,26 @@ impl Shell {
                 self.pan = 0.;
             }
         }
+        if jump && self.spread != Spread::Single {
+            let p = &self.layout.pages[self.page as usize];
+            let limit = ((p.row_size.x - view.width()) * 0.5).max(0.);
+            self.pan = p.offset.clamp(-limit, limit);
+        }
         if changed && let Some((at, fraction)) = anchor {
             let p = &self.layout.pages[self.page as usize];
             self.scroll = p.top + (fraction.y * p.size.y - (at.y - view.top())) as f64;
-            self.pan = (fraction.x - 0.5) * p.size.x - (at.x - view.center().x);
+            self.pan = p.offset + (fraction.x - 0.5) * p.size.x - (at.x - view.center().x);
         }
         if let Some(hit) = &self.find.target {
             if let Some(Some(sheet)) = self.pages.get(&hit.page) {
                 if let Some(letter) = sheet.letters.get(hit.start) {
                     let page = &self.layout.pages[hit.page as usize];
                     let [x, y, _, _] = letter.bounds;
-                    if page.size.y > view.height() {
+                    if page.row_size.y > view.height() {
                         self.scroll = page.top + (page.size.y * y - view.height() * 0.4) as f64;
                     }
-                    let max = ((page.size.x - view.width()) / 2.).max(0.);
-                    self.pan = ((x - 0.5) * page.size.x).clamp(-max, max);
+                    let max = ((page.row_size.x - view.width()) / 2.).max(0.);
+                    self.pan = (page.offset + (x - 0.5) * page.size.x).clamp(-max, max);
                 }
                 self.find.target = None;
             } else if self.pages.contains_key(&hit.page) {
@@ -517,7 +540,27 @@ impl Shell {
             );
         }
         if !self.single_page {
-            self.page = self.layout.current(self.scroll, view.height()) as i32;
+            let current = self.layout.current(self.scroll, view.height());
+            if !self
+                .spread
+                .row(current, self.count as usize)
+                .contains(&(self.page as usize))
+            {
+                self.page = current as i32;
+            }
+        }
+        if self.spread != Spread::Single
+            && hand.clicked()
+            && let Some(pt) = hand.interact_pointer_pos()
+        {
+            for n in self.spread.row(self.page as usize, self.count as usize) {
+                if self.layout.pages[n]
+                    .rect(view, self.scroll, self.pan, dpi)
+                    .contains(pt)
+                {
+                    self.page = n as i32;
+                }
+            }
         }
         if self.page != old {
             self.side.jump = !picked;
@@ -525,7 +568,7 @@ impl Shell {
         }
 
         let range = if self.single_page {
-            self.page as usize..self.page as usize + 1
+            self.spread.row(self.page as usize, self.count as usize)
         } else {
             self.layout.visible(self.scroll, view.height())
         };
