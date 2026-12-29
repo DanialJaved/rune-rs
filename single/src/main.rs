@@ -76,6 +76,7 @@ struct Shell {
     draft: Option<settings::Settings>,
     last_g: Option<f64>,
     recent: Vec<PathBuf>,
+    previews: std::collections::HashMap<PathBuf, Option<TextureHandle>>,
     resume: Option<f64>,
     rename: Option<(i32, String)>,
     palette: Option<commands::PaletteState>,
@@ -201,6 +202,7 @@ impl Shell {
             draft: None,
             last_g: None,
             recent: vec![],
+            previews: Default::default(),
             resume: None,
             rename: None,
             palette: None,
@@ -233,6 +235,7 @@ impl Shell {
     fn open_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         for path in paths {
             if self.path.is_none() {
+                self.previews.clear();
                 self.path = Some(path);
             } else if let Err(e) = new_window(Some(&path)) {
                 self.notice = Some(format!(

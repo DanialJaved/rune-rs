@@ -7,6 +7,7 @@ pub(super) struct Settings {
     pub select: bool,
     pub vim: bool,
     pub awake: bool,
+    pub previews: bool,
 }
 
 impl Default for Settings {
@@ -17,6 +18,7 @@ impl Default for Settings {
             select: false,
             vim: true,
             awake: false,
+            previews: true,
         }
     }
 }
@@ -40,6 +42,7 @@ impl Settings {
                 "select" => s.select = value.parse().unwrap_or(s.select),
                 "vim" => s.vim = value.parse().unwrap_or(s.vim),
                 "awake" => s.awake = value.parse().unwrap_or(s.awake),
+                "previews" => s.previews = value.parse().unwrap_or(s.previews),
                 _ => {}
             }
         }
@@ -48,8 +51,8 @@ impl Settings {
 
     fn encode(self) -> String {
         format!(
-            "theme={:?}\nsidebar={}\nselect={}\nvim={}\nawake={}\n",
-            self.theme, self.sidebar, self.select, self.vim, self.awake
+            "theme={:?}\nsidebar={}\nselect={}\nvim={}\nawake={}\npreviews={}\n",
+            self.theme, self.sidebar, self.select, self.vim, self.awake, self.previews
         )
     }
 }
@@ -82,6 +85,7 @@ impl Shell {
             ui.checkbox(&mut s.vim, "Keyboard navigation");
             ui.label("j/k scroll · h/l pan · gg/G first/last · n/p next/previous page\nn and Shift+N move between active search matches");
             ui.checkbox(&mut s.awake, "Keep the screen awake while reading");
+            ui.checkbox(&mut s.previews, "Show first-page previews in recent documents");
             ui.separator();
             ui.strong("When opening a document");
             ui.checkbox(&mut s.sidebar, "Show the sidebar");
@@ -102,6 +106,9 @@ impl Shell {
             self.dialog = None;
             self.draft = None;
             if save {
+                if !s.previews {
+                    self.previews.clear();
+                }
                 self.settings = s;
                 ctx.set_theme(s.theme);
                 if !self
@@ -175,6 +182,7 @@ fn preferences_round_trip() {
         select: true,
         vim: false,
         awake: true,
+        previews: false,
     };
     assert_eq!(Settings::parse(&s.encode()), s);
     assert_eq!(

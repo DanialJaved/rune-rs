@@ -66,6 +66,20 @@ impl Shell {
             return;
         };
         match reply {
+            Ok(Output::Preview(path, raster)) => {
+                if self.path.is_none() && self.settings.previews && self.recent.contains(&path) {
+                    self.previews.insert(
+                        path,
+                        raster.map(|r| {
+                            ctx.load_texture(
+                                "recent",
+                                display_image(r.size, r.rgba, false),
+                                TextureOptions::LINEAR,
+                            )
+                        }),
+                    );
+                }
+            }
             Ok(Output::Properties(props)) => self.properties = Some(props),
             Ok(Output::Exported(export, result)) => {
                 self.editor.exported(export, result);

@@ -565,14 +565,22 @@ pub(super) fn reading_flow() {
     r.app.pages.clear();
     r.app.find = Default::default();
     r.settle();
+    assert_eq!(r.app.previews.len(), 2);
+    assert!(r.app.previews.values().all(Option::is_some));
+    r.capture("m16-previews");
+    r.app.settings.previews = false;
+    r.settle();
     r.capture("m14-recent");
+    r.app.settings.previews = true;
+    r.settle();
     let remove = r
         .app
         .recent
         .iter()
         .position(|p| p.ends_with("NoText.pdf"))
         .unwrap();
-    r.click(pos2(869., 218. + 65. * remove as f32));
+    r.click(pos2(297. + 193. * remove as f32, 203.));
+    assert_eq!(r.app.previews.len(), 1);
     assert_eq!(r.app.recent.len(), 1);
     assert!(r.app.recent[0].ends_with("Coastal Notes.pdf"));
     r.press(Key::T, Modifiers::CTRL | Modifiers::SHIFT);
@@ -604,15 +612,16 @@ pub(super) fn reading_flow() {
     for _ in 0..15 {
         r.step(vec![]);
     }
-    r.click(pos2(448., 284.));
-    r.click(pos2(318., 313.));
-    r.click(pos2(334., 522.));
+    r.click(pos2(448., 270.));
+    r.click(pos2(318., 299.));
+    r.click(pos2(318., 395.));
+    r.click(pos2(334., 536.));
     r.settle();
     assert!(!r.app.settings.vim && r.app.draft.is_none());
     assert_eq!(r.ctx.theme(), Theme::Light);
     r.app.settings = Default::default();
     r.app.load_settings(&r.ctx);
-    assert!(!r.app.settings.vim);
+    assert!(!r.app.settings.vim && !r.app.settings.previews);
     r.press(Key::P, Modifiers::NONE);
     assert_eq!(r.app.page, r.app.count - 1);
     r.capture("m15-light");

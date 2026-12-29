@@ -46,6 +46,7 @@ pub struct Hit {
     pub end: usize,
 }
 pub enum Job {
+    Preview(PathBuf),
     Properties,
     Export(Export),
     Revise(Vec<Edit>),
@@ -60,6 +61,7 @@ pub enum Job {
     },
 }
 pub enum Output {
+    Preview(PathBuf, Option<Raster>),
     Properties(Result<Properties, &'static str>),
     Exported(Export, Result<[usize; 2], &'static str>),
     Revised(Result<(), &'static str>),
@@ -168,6 +170,10 @@ impl Pdf {
 
     fn run(&mut self, job: Job) -> Reply {
         match job {
+            Job::Preview(path) => {
+                let image = self.preview(&path).ok();
+                Ok(Output::Preview(path, image))
+            }
             Job::Properties => Ok(Output::Properties(self.properties())),
             Job::Export(export) => {
                 let result = self.export_png(&export);
@@ -436,6 +442,61 @@ impl Pdf {
         if self.path != req.path {
             self.open(&req.path)?;
         }
+        self.render_doc(self.doc, req)
+    }
+
+    // Never switch the working document, enumerate its outline or leave a
+    // file handle open just because a recent card scrolled into view.
+    fn preview(&self, path: &std::path::Path) -> Result<Raster, &'static str> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        };
+        if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_)))
+        {
+            return Err("Not a drive path");
+        }
+        let meta = path.metadata().map_err(|_| "Unavailable")?;
+        if !meta.is_file()
+            || meta.file_attributes()
+                & (FILE_ATTRIBUTE_OFFLINE
+                    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                    | FILE_ATTRIBUTE_RECALL_ON_OPEN)
+                != 0
+        {
+            return Err("Unavailable");
+        }
+        let name =
+            CString::new(path.to_str().ok_or("Invalid path")?).map_err(|_| "Invalid path")?;
+        unsafe {
+            let lib = &self.lib;
+            let load = api!(
+                lib,
+                FPDF_LoadDocument,
+                unsafe extern "C" fn(*const i8, *const i8) -> Handle
+            );
+            let close = api!(lib, FPDF_CloseDocument, unsafe extern "C" fn(Handle));
+            let doc = load(name.as_ptr(), std::ptr::null());
+            if doc.is_null() {
+                return Err("Unavailable");
+            }
+            let raster = self.render_doc(
+                doc,
+                &Request {
+                    path: path.to_owned(),
+                    page: 0,
+                    bounds: [320, 264],
+                    rotation: 0,
+                    thumbnail: true,
+                },
+            );
+            close(doc);
+            raster
+        }
+    }
+
+    fn render_doc(&self, doc: Handle, req: &Request) -> Result<Raster, &'static str> {
         unsafe {
             let lib = &self.lib;
             let count = api!(lib, FPDF_GetPageCount, unsafe extern "C" fn(Handle) -> i32);
@@ -462,14 +523,14 @@ impl Pdf {
                 FPDF_RenderPageBitmap,
                 unsafe extern "C" fn(Handle, Handle, i32, i32, i32, i32, i32, i32)
             );
-            if self.doc.is_null() {
+            if doc.is_null() {
                 return Err("No document");
             }
-            let count = count(self.doc);
+            let count = count(doc);
             if !(0..count).contains(&req.page) {
                 return Err("Page unavailable");
             }
-            let p = page(self.doc, req.page);
+            let p = page(doc, req.page);
             if p.is_null() {
                 return Err("Could not load page");
             }
@@ -575,6 +636,16 @@ fn corpus() {
     assert_eq!(info.chapters[1].title, "Salt marshes");
     assert_eq!(info.chapters[1].page, Some(1));
     assert_eq!(info.chapters[1].depth, 1);
+    let active = pdf.doc;
+    let cover = pdf
+        .preview(&std::path::absolute("fixtures/NoText.pdf").unwrap())
+        .unwrap();
+    assert!(cover.size[0] <= 320 && cover.size[1] <= 264);
+    assert!(
+        pdf.preview(&std::path::absolute("fixtures/missing.pdf").unwrap())
+            .is_err()
+    );
+    assert_eq!(pdf.doc, active);
     for page in 0..4 {
         let text = pdf.page_text(page).unwrap();
         assert_eq!(matches(page, &text, "TIDE", false).len(), 1);

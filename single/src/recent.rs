@@ -43,6 +43,7 @@ fn list(root: &Path) -> Vec<PathBuf> {
 
 impl Shell {
     pub(super) fn refresh_recent(&mut self) {
+        self.previews.clear();
         if let Some(root) = &self.state_root {
             self.recent = list(root);
         }
@@ -138,6 +139,7 @@ impl Shell {
                 self.notice = Some(format!("Could not remove recent entry. {e}"));
                 return;
             }
+            self.previews.remove(path);
             self.recent.remove(n);
         }
     }
@@ -184,34 +186,120 @@ impl Shell {
         ScrollArea::vertical()
             .id_salt("recent")
             .show(&mut body, |ui| {
+                let grid = self.settings.previews;
+                let cols = if grid {
+                    (ui.available_width() / 180.).floor().max(1.) as usize
+                } else {
+                    1
+                };
+                let gap = 12.;
+                let width = (ui.available_width() + gap) / cols as f32 - gap;
+                let height = if grid { 204. } else { 62. };
+                let mut row = Rect::NOTHING;
                 for (n, path) in self.recent.iter().enumerate() {
-                    let (r, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::hover());
+                    if n % cols == 0 {
+                        row = ui
+                            .allocate_exact_size(vec2(ui.available_width(), height), Sense::hover())
+                            .0;
+                        if grid {
+                            ui.add_space(9.);
+                        }
+                    }
+                    let r = Rect::from_min_size(
+                        row.min + vec2((n % cols) as f32 * (width + gap), 0.),
+                        vec2(width, height),
+                    );
                     let mut hit = r;
-                    hit.max.x -= 48.;
+                    if !grid {
+                        hit.max.x -= 48.;
+                    }
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let folder = path.parent().unwrap_or(Path::new("")).to_string_lossy();
-                    let response = ui.interact(hit, ui.scope_id().with(n), Sense::click());
+                    let parent = path.parent().unwrap_or(Path::new(""));
+                    let folder = if grid {
+                        parent.file_name().unwrap_or(parent.as_os_str())
+                    } else {
+                        parent.as_os_str()
+                    }
+                    .to_string_lossy();
+                    let response = ui.interact(hit, ui.scope_id().with(path), Sense::click());
                     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.as_ref()));
                     let p = ui.painter();
-                    p.rect_filled(r, 7, if response.hovered() { t.hover } else { t.paper });
-                    let clip = p.with_clip_rect(hit.shrink(4.));
+                    p.rect_filled(
+                        r,
+                        7,
+                        if response.hovered() || response.has_focus() {
+                            t.hover
+                        } else {
+                            t.paper
+                        },
+                    );
+                    if grid {
+                        let center = r.center_top() + vec2(0., 76.);
+                        match self.previews.get(path) {
+                            Some(Some(tex)) => {
+                                let size = tex.resolution_vec2();
+                                let preview = Rect::from_center_size(
+                                    center,
+                                    size * ((width - 48.) / size.x).min(124. / size.y),
+                                );
+                                p.rect_filled(
+                                    preview.translate(vec2(1., 2.)).expand(1.),
+                                    1,
+                                    Color32::from_black_alpha(35),
+                                );
+                                p.image(
+                                    tex.id(),
+                                    preview,
+                                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                                    Color32::WHITE,
+                                );
+                            }
+                            image => {
+                                if image.is_none()
+                                    && self.reader.idle()
+                                    && ui.is_rect_visible(r)
+                                    && self.error.is_none()
+                                {
+                                    self.reader.request(Job::Preview(path.clone()));
+                                }
+                                let sheet = Rect::from_center_size(center, vec2(70., 92.));
+                                p.rect_filled(sheet, 5, t.bg);
+                                p.rect_stroke(
+                                    sheet,
+                                    5,
+                                    Stroke::new(1., t.edge),
+                                    StrokeKind::Inside,
+                                );
+                                label(p, center, "PDF", 17., t.muted);
+                            }
+                        }
+                    }
+                    let clip = p.with_clip_rect(hit.shrink(8.));
                     for (value, y, size, color) in [
                         (name.as_ref(), 21., 15., t.fg),
                         (folder.as_ref(), 42., 12., t.muted),
                     ] {
-                        clip.text(
-                            r.left_top() + vec2(16., y),
-                            Align2::LEFT_CENTER,
-                            value,
+                        let mut job = text::LayoutJob::simple_singleline(
+                            value.into(),
                             FontId::proportional(size),
+                            color,
+                        );
+                        job.wrap = text::TextWrapping::truncate_at_width(hit.width() - 24.);
+                        let galley = clip.layout_job(job);
+                        clip.galley(
+                            r.left_bottom() + vec2(12., y - 62. - galley.size().y / 2.),
+                            galley,
                             color,
                         );
                     }
                     if response.on_hover_text(path.display().to_string()).clicked() {
                         action = Some(Action::Recent(n));
                     }
-                    let at = r.right_center() - vec2(23., 0.);
+                    let at = if grid {
+                        r.right_top() + vec2(-16., 16.)
+                    } else {
+                        r.right_center() - vec2(23., 0.)
+                    };
                     if button(
                         ui,
                         Rect::from_center_size(at, Vec2::splat(30.)),

@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+The start page renders visible first pages on the PDF worker. Previews stay in memory and disappear when you open a document. Offline placeholders, UNC paths and unreadable files show a PDF icon. Turn off first-page previews in Help → Settings for a compact list.
+
 Help → Settings (Ctrl+,) saves the theme, keyboard navigation and focused-window keep-awake preference locally. Choose whether newly opened documents show the sidebar and use Hand or Select text. Other windows refresh settings on focus. With keyboard navigation enabled, j/k scroll, h/l pan, gg jumps to the first page and Shift+G to the last. Use n/p for next/previous or n/Shift+N to step through active search results outside the search field.
 
 The home screen, File → Open recent and Ctrl+K show up to 30 recently opened PDFs. Ctrl+Shift+T reopens the most recently closed document while it remains listed. Closing a window saves page, vertical reading position, rotation, zoom and layout. The home screen × removes a recent entry while keeping bookmarks, reading position and the PDF. Paths and view settings stay under `%LOCALAPPDATA%\RuneRS`.
