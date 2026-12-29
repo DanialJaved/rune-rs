@@ -36,6 +36,7 @@ struct StampDrag {
     preview: Rect,
 }
 struct FieldDraft {
+    style: Option<(u8, [u8; 3])>,
     page: i32,
     field: document::Field,
     text: String,
@@ -101,6 +102,7 @@ impl Editor {
             self.field = Some(FieldDraft {
                 page,
                 field: a.clone(),
+                style: a.style(),
                 text: a.value.replace("\r\n", "\n").replace('\r', "\n"),
                 choice: a.choice,
                 focus: true,
@@ -330,7 +332,26 @@ impl Editor {
                         response.request_focus();
                         d.focus = false;
                     }
-                    d.text != d.field.value.replace("\r\n", "\n").replace('\r', "\n")
+                    if let Some((size, rgb)) = &mut d.style {
+                        ui.horizontal(|ui| {
+                            ui.label("Size");
+                            let mut auto = *size == 0;
+                            if ui.checkbox(&mut auto, "Auto").changed() {
+                                *size = if auto { 0 } else { 12 };
+                            }
+                            if !auto {
+                                ui.add(DragValue::new(size).range(6..=72).suffix(" pt"));
+                            }
+                            ui.separator();
+                            ui.label("Colour");
+                            ui.color_edit_button_srgb(rgb);
+                            if ui.button("Reset").clicked() {
+                                (*size, *rgb) = d.field.style().unwrap();
+                            }
+                        });
+                    }
+                    d.style != d.field.style()
+                        || d.text != d.field.value.replace("\r\n", "\n").replace('\r', "\n")
                 } else {
                     ScrollArea::vertical().max_height(240.).show(ui, |ui| {
                         for (i, s) in d.field.options.iter().enumerate() {
@@ -354,7 +375,13 @@ impl Editor {
                 } else if apply {
                     let d = self.field.as_ref().unwrap();
                     let value = if d.field.kind == 6 {
-                        document::Fill::Text(d.text.clone())
+                        if let Some((size, rgb)) = d.style
+                            && d.style != d.field.style()
+                        {
+                            document::Fill::Styled(d.text.clone(), size, rgb)
+                        } else {
+                            document::Fill::Text(d.text.clone())
+                        }
                     } else {
                         document::Fill::Choice(d.choice.unwrap())
                     };

@@ -14,10 +14,12 @@ pub struct Field {
     pub options: Vec<String>,
     pub choice: Option<usize>,
     pub multiline: bool,
+    appearance: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fill {
     Text(String),
+    Styled(String, u8, [u8; 3]),
     Check(bool),
     Choice(usize),
 }
@@ -133,6 +135,45 @@ fn wide(read: impl Fn(*mut u16, u32) -> u32) -> ResultOf<String> {
     }
     String::from_utf16(&buf).map_err(|_| "Invalid form text.")
 }
+impl Field {
+    // Change only a simple, explicit default appearance. Keep the document's
+    // own font reference and leave inherited or compound operators alone.
+    fn parsed(&self) -> Option<(&str, u8, [u8; 3])> {
+        let tokens: Vec<_> = self.appearance.split_ascii_whitespace().collect();
+        let (font, size, colour) = match tokens.as_slice() {
+            [font, size, "Tf", gray, "g"] => (*font, *size, [*gray; 3]),
+            [font, size, "Tf", r, g, b, "rg"] => (*font, *size, [*r, *g, *b]),
+            _ => return None,
+        };
+        let resource = font.strip_prefix('/')?;
+        if resource.is_empty()
+            || !resource
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b))
+            || !size.parse::<f32>().ok()?.is_finite()
+            || colour
+                .iter()
+                .any(|c| !c.parse::<f32>().is_ok_and(|v| (0.0..=1.0).contains(&v)))
+        {
+            return None;
+        }
+        let size = size.parse::<f32>().ok()?;
+        if size != 0. && (!(6.0..=72.0).contains(&size) || size.fract() != 0.) {
+            return None;
+        }
+        Some((
+            font,
+            size as u8,
+            colour.map(|s| (s.parse::<f32>().unwrap() * 255.).round() as u8),
+        ))
+    }
+    pub fn style(&self) -> Option<(u8, [u8; 3])> {
+        if self.kind != 6 || self.locked {
+            return None;
+        }
+        self.parsed().map(|(_, size, rgb)| (size, rgb))
+    }
+}
 impl Form<'_> {
     pub(super) fn draw(&self, b: Handle, w: i32, h: i32, rot: i32) -> ResultOf<()> {
         unsafe {
@@ -224,8 +265,18 @@ impl Form<'_> {
                 let value = api!(lib, FPDFAnnot_GetFormFieldValue, Read);
                 let name = wide(|b, n| name(f, a, b, n))?;
                 let value = wide(|b, n| value(f, a, b, n))?;
+                let read = api!(
+                    lib,
+                    FPDFAnnot_GetStringValue,
+                    unsafe extern "C" fn(Handle, *const i8, *mut u16, u32) -> u32
+                );
+                let appearance = if kind == 6 {
+                    wide(|b, n| read(a, c"DA".as_ptr(), b, n))?
+                } else {
+                    String::new()
+                };
                 budget = budget
-                    .checked_sub(name.len() + value.len() + 128)
+                    .checked_sub(name.len() + value.len() + appearance.len() + 128)
                     .ok_or("Form too large.")?;
                 let mut options = vec![];
                 let mut choice = None;
@@ -273,6 +324,7 @@ impl Form<'_> {
                     options,
                     choice,
                     locked,
+                    appearance,
                     multiline: ff & 4096 != 0,
                     bounds: [x.min(u), y.min(v), x.max(u), y.max(v)],
                 });
@@ -290,6 +342,32 @@ impl Form<'_> {
         };
         let field = get()?;
         let a = self.annot(index)?;
+        if let Fill::Styled(text, size, rgb) = fill {
+            if field.style().is_none() || (*size != 0 && !(6..=72).contains(size)) {
+                return Err("Field formatting unavailable.");
+            }
+            let [r, g, b] = rgb.map(|c| c as f32 / 255.);
+            let da = format!(
+                "{} {size} Tf {r:.4} {g:.4} {b:.4} rg",
+                field.parsed().unwrap().0
+            );
+            let buf: Vec<_> = da.encode_utf16().chain([0]).collect();
+            unsafe {
+                let write = api!(
+                    lib,
+                    FPDFAnnot_SetStringValue,
+                    unsafe extern "C" fn(Handle, *const i8, *const u16) -> i32
+                );
+                if write(a.0, c"DA".as_ptr(), buf.as_ptr()) == 0 || get()?.appearance != da {
+                    return Err("Cannot verify field formatting.");
+                }
+            }
+            // Commit a fresh appearance stream even on a style-only edit.
+            if !field.value.is_empty() {
+                self.fill(index, name, &Fill::Text(String::new()))?;
+            }
+            return self.fill(index, name, &Fill::Text(text.clone()));
+        }
         unsafe {
             let kill = api!(
                 lib,
@@ -348,6 +426,7 @@ impl Form<'_> {
         let after = get()?;
         if match fill {
             Fill::Text(s) => after.value.replace("\r\n", "\n").replace('\r', "\n") == *s,
+            Fill::Styled(..) => unreachable!(),
             Fill::Choice(i) => after.choice == Some(*i),
             Fill::Check(b) => after.checked == *b,
         } {
@@ -403,7 +482,31 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
         assert_eq!(pdf.render(&req).unwrap().fields[0].value, value);
     }
     edits.truncate(3);
+    edits.push(Edit {
+        page: 0,
+        rotation: 0,
+        change: Change::Fill(
+            0,
+            "name".into(),
+            Fill::Styled("Ada".into(), 18, [20, 60, 200]),
+        ),
+    });
     pdf.revise(&edits).unwrap();
+    let styled = pdf.render(&req).unwrap();
+    let blue = |r: &Raster| {
+        r.rgba
+            .chunks_exact(4)
+            .filter(|c| c[2] > 150 && c[0] < 90)
+            .count()
+    };
+    assert!(blue(&styled) > blue(&after) + 30);
+    assert_eq!(styled.fields[0].style(), Some((18, [20, 60, 200])));
+    let mut inherited = styled.fields[0].clone();
+    inherited.appearance.clear();
+    assert!(inherited.style().is_none());
+    inherited.appearance = "/Helv 10 Tf 0 g q".into();
+    assert!(inherited.style().is_none());
+    let after = styled;
     edits.push(Edit {
         page: 0,
         rotation: 0,

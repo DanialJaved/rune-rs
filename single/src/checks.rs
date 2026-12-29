@@ -750,9 +750,18 @@ pub(super) fn reading_flow() {
     assert!(r.app.editor.blocked());
     r.step(vec![Event::Text("Ada Lovelace".into())]);
     r.settle();
-    r.capture("m24-entry");
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m25-format");
+    r.click(pos2(370., 397.));
     r.press(Key::Enter, Modifiers::CTRL);
     assert_eq!(field(&r, 0).value, "Ada Lovelace");
+    assert_eq!(field(&r, 0).style().unwrap().0, 0);
+    r.press(Key::Z, Modifiers::CTRL);
+    assert_eq!(field(&r, 0).style().unwrap().0, 12);
+    r.press(Key::Y, Modifiers::CTRL);
+    assert_eq!(field(&r, 0).style().unwrap().0, 0);
     r.click(point(&r, 1));
     assert!(r.app.editor.blocked());
     r.press(Key::Escape, Modifiers::NONE);
@@ -764,7 +773,7 @@ pub(super) fn reading_flow() {
     r.press(Key::Y, Modifiers::CTRL);
     assert!(field(&r, 2).checked);
     r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
-    r.capture("m24-filled");
+    r.capture("m25-filled");
 }
 
 impl TestReader {
