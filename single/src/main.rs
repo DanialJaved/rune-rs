@@ -9,6 +9,7 @@ mod presentation;
 mod properties;
 mod reading;
 mod recent;
+mod settings;
 struct Sheet {
     links: Vec<document::Link>,
     marks: Vec<document::Mark>,
@@ -54,8 +55,9 @@ fn main() -> eframe::Result {
             let ctx = cc.egui_ctx.clone();
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             let owner = window::attach(cc);
-            let mut shell = Shell::new(ctx, owner);
+            let mut shell = Shell::new(ctx.clone(), owner);
             shell.state_root = state::native_root();
+            shell.load_settings(&ctx);
             shell.refresh_recent();
             shell.open_paths(std::env::args_os().skip(1).map(PathBuf::from));
             Ok(Box::new(shell))
@@ -70,6 +72,9 @@ struct Shell {
     page: i32,
     history: reading::History,
     state_root: Option<PathBuf>,
+    settings: settings::Settings,
+    draft: Option<settings::Settings>,
+    last_g: Option<f64>,
     recent: Vec<PathBuf>,
     resume: Option<f64>,
     rename: Option<(i32, String)>,
@@ -192,6 +197,9 @@ impl Shell {
             page: 0,
             history: Default::default(),
             state_root: None,
+            settings: Default::default(),
+            draft: None,
+            last_g: None,
             recent: vec![],
             resume: None,
             rename: None,
@@ -343,6 +351,10 @@ impl Shell {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
+        if self.dialog == Some(Action::Settings) {
+            self.settings_dialog(ctx);
+            return;
+        }
         if self.dialog == Some(Action::Properties) {
             self.properties_dialog(ctx);
             return;
@@ -372,6 +384,10 @@ impl Shell {
                                     ("Find a command", "Ctrl+K"),
                                     ("New window", "Ctrl+N"),
                                     ("Reopen closed PDF", "Ctrl+Shift+T"),
+                                    ("Settings", "Ctrl+,"),
+                                    ("Scroll / pan (optional)", "j k / h l"),
+                                    ("First / last (optional)", "gg / Shift+G"),
+                                    ("Next / previous (optional)", "n / p"),
                                     ("Close window", "Ctrl+W"),
                                     ("Sidebar", "F9"),
                                     ("Save new PDF copy", "Ctrl+Shift+S"),
@@ -458,12 +474,21 @@ impl eframe::App for Shell {
         mark(&p, pos2(18., 17.), 18.);
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let loaded = self.path.is_some() && self.error.is_none();
+        self.power.set(
+            self.owner.is_some()
+                && self.settings.awake
+                && self.count > 0
+                && ctx.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false)),
+        );
         if ctx.input(|i| {
             i.events
                 .iter()
                 .any(|e| matches!(e, Event::WindowFocused(true)))
         }) {
             self.refresh_recent();
+            if self.draft.is_none() {
+                self.load_settings(&ctx);
+            }
         }
         let mut action = menus::show(
             ui,
@@ -479,6 +504,9 @@ impl eframe::App for Shell {
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
+        }
+        if self.draft.is_some() {
+            action = None;
         }
         if self.rename.is_some() {
             action = None;
@@ -629,7 +657,7 @@ impl eframe::App for Shell {
             }
             _ => {}
         }
-        if !paths.is_empty() {
+        if self.draft.is_none() && !paths.is_empty() {
             self.open_paths(paths);
             ctx.request_repaint();
         }
@@ -671,6 +699,10 @@ impl eframe::App for Shell {
                 }
             }
             Some(Action::Help | Action::About) => self.dialog = action,
+            Some(Action::Settings) if self.dialog.is_none() => {
+                self.draft = Some(self.settings);
+                self.dialog = action;
+            }
             Some(Action::Properties) if self.count > 0 => self.dialog = action,
             Some(Action::Sidebar) => {
                 self.side.hidden = !self.side.hidden;
@@ -690,6 +722,7 @@ impl eframe::App for Shell {
             }
             _ => {}
         }
+        let settings_open = self.draft.is_some();
         self.dialogs(&ctx);
         self.editor.dialog(&ctx);
         self.export_dialog(&ctx);
@@ -708,7 +741,7 @@ impl eframe::App for Shell {
             label(&p, canvas.center(), "Opening document…", 14., muted);
             return;
         }
-        if self.palette.is_none() && self.rename.is_none() {
+        if !settings_open && self.palette.is_none() && self.rename.is_none() {
             self.tool_actions(&ctx, action);
         }
         self.reading(ui, t, canvas, action);

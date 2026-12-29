@@ -16,6 +16,7 @@ impl Shell {
             ("New window", "Ctrl+N", New),
             ("Full screen", "F11", Fullscreen),
             ("Keyboard shortcuts", "F1", Help),
+            ("Settings…", "Ctrl+,", Settings),
             ("About Rune", "", About),
         ];
         if self.count > 0 && self.error.is_none() {

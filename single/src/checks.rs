@@ -459,6 +459,8 @@ pub(super) fn reading_flow() {
     r.step(vec![Event::Text("tide".into())]);
     r.settle();
     assert_eq!(r.app.find.results.len(), 4);
+    r.press(Key::N, Modifiers::NONE);
+    assert_eq!(r.app.find.index, 0, "Typing in Find must not navigate");
     assert!(r.app.find.results[0].excerpt.contains("tide"));
     r.click(pos2(564., 54.));
     r.settle();
@@ -473,6 +475,10 @@ pub(super) fn reading_flow() {
     r.settle();
     assert_eq!((r.app.find.index, r.app.page), (2, 2));
     r.capture("m07-results");
+    r.press(Key::N, Modifiers::NONE);
+    assert_eq!(r.app.find.index, 3);
+    r.press(Key::N, Modifiers::SHIFT);
+    assert_eq!(r.app.find.index, 2);
     r.click(pos2(98., 108.));
     r.settle();
     assert_eq!(r.app.page, 0);
@@ -577,6 +583,39 @@ pub(super) fn reading_flow() {
     r.app.restore_bookmarks();
     assert!(r.app.side.bookmarks.contains_key(&1));
     // Keep a single PDFium worker in this test process.
+    r.press(Key::G, Modifiers::NONE);
+    r.press(Key::G, Modifiers::NONE);
+    assert_eq!(r.app.page, 0);
+    r.press(Key::N, Modifiers::NONE);
+    assert_eq!(r.app.page, 1);
+    r.press(Key::P, Modifiers::NONE);
+    assert_eq!(r.app.page, 0);
+    r.press(Key::G, Modifiers::SHIFT);
+    assert_eq!(r.app.page, r.app.count - 1);
+    r.press(Key::Comma, Modifiers::CTRL);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.capture("m15-settings");
+    r.app.draft.as_mut().unwrap().vim = false;
+    r.press(Key::Escape, Modifiers::NONE);
+    assert!(r.app.settings.vim && r.app.draft.is_none());
+    r.press(Key::Comma, Modifiers::CTRL);
+    for _ in 0..15 {
+        r.step(vec![]);
+    }
+    r.click(pos2(448., 284.));
+    r.click(pos2(318., 313.));
+    r.click(pos2(334., 522.));
+    r.settle();
+    assert!(!r.app.settings.vim && r.app.draft.is_none());
+    assert_eq!(r.ctx.theme(), Theme::Light);
+    r.app.settings = Default::default();
+    r.app.load_settings(&r.ctx);
+    assert!(!r.app.settings.vim);
+    r.press(Key::P, Modifiers::NONE);
+    assert_eq!(r.app.page, r.app.count - 1);
+    r.capture("m15-light");
     r.app.path = Some("../tests/corpus/book-1000.pdf".into());
     r.app.count = 0;
     r.app.pages.clear();

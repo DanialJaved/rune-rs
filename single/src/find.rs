@@ -20,6 +20,19 @@ pub struct Find {
     pub select_mode: bool,
 }
 impl Find {
+    pub fn step_hit(&mut self, previous: bool) {
+        let n = self.results.len();
+        if n == 0 {
+            return;
+        }
+        self.index = if previous {
+            (self.index + n - 1) % n
+        } else {
+            (self.index + 1) % n
+        };
+        self.target = Some(self.results[self.index].clone());
+        self.follow = true;
+    }
     pub fn accept(&mut self, query: String, next: i32, hits: Vec<Hit>, text: bool, skipped: bool) {
         if self.query != query {
             return;
@@ -137,13 +150,7 @@ impl Find {
                 .on_hover_text("Next match")
                 .clicked();
             if n > 0 && (prev || next || enter || f3) {
-                self.index = if prev || ((enter || f3) && shift) {
-                    (self.index + n - 1) % n
-                } else {
-                    (self.index + 1) % n
-                };
-                self.target = Some(self.results[self.index].clone());
-                self.follow = true;
+                self.step_hit(prev || ((enter || f3) && shift));
             }
             if enter {
                 response.request_focus()

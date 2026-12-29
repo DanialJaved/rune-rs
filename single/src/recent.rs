@@ -48,6 +48,8 @@ impl Shell {
         }
     }
     pub(super) fn remember_open(&mut self) {
+        self.side.hidden = !self.settings.sidebar;
+        self.find.select_mode = self.settings.select;
         let (Some(root), Some(path)) = (&self.state_root, &self.path) else {
             return;
         };

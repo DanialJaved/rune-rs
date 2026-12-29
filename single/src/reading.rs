@@ -281,6 +281,9 @@ impl Shell {
                 self.page = page;
             }
         } else if keyboard {
+            if self.settings.vim && action.is_none() {
+                self.vim_keys(&ctx);
+            }
             if action == Some(Action::SelectPage) {
                 self.find.selection = self
                     .pages

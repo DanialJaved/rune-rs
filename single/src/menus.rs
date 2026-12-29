@@ -42,6 +42,7 @@ pub enum Action {
     Bookmark,
     Rename,
     Help,
+    Settings,
     About,
     Pending,
 }
@@ -358,6 +359,7 @@ pub fn show(
         ui.menu_button("Help", |ui| {
             item(ui, &mut action, "Find a command…", "Ctrl+K", Commands, true);
             item(ui, &mut action, "Keyboard shortcuts", "F1", Help, true);
+            item(ui, &mut action, "Settings…", "Ctrl+,", Settings, true);
             item(ui, &mut action, "About Rune", "", About, true);
         });
     });
@@ -383,6 +385,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         Key::T if modifiers.ctrl && modifiers.shift => Some(Reopen),
         Key::O | Key::T if modifiers.ctrl => Some(Open),
         Key::K if modifiers.ctrl => Some(Commands),
+        Key::Comma if modifiers.ctrl => Some(Settings),
         Key::N if loaded && modifiers.ctrl && modifiers.shift => Some(Go),
         Key::N if modifiers.ctrl => Some(New),
         Key::ArrowLeft if loaded && modifiers.alt => Some(Back),
