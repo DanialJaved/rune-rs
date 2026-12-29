@@ -119,11 +119,15 @@ impl Shell {
             }
             Ok(Output::Found {
                 query,
+                case_sensitive,
+                start,
                 next,
                 hits,
                 has_text,
                 skipped,
-            }) => self.find.accept(query, next, hits, has_text, skipped),
+            }) if case_sensitive == self.find.case_sensitive && start == self.find.next => {
+                self.find.accept(query, next, hits, has_text, skipped)
+            }
             _ => {}
         }
     }
@@ -159,7 +163,11 @@ impl Shell {
         }
         let mut need = None;
         let mut picked = false;
-        if !self.side.hidden {
+        let results = self.find.mode == Some(Action::Find) && self.find.list;
+        if !self.side.hidden
+            && !results
+            && !(self.find.mode == Some(Action::Find) && canvas.width() < 720.)
+        {
             let width = (canvas.width() * 0.21).clamp(164., 212.);
             let panel = Rect::from_min_size(canvas.min, vec2(width, canvas.height()));
             let (select, missing) = self.side.draw(ui, panel, t, self.page, self.count);
@@ -172,6 +180,9 @@ impl Shell {
         }
 
         let goto = self.find.bar(ui, &mut canvas, action, self.count, t);
+        if results && self.find.mode == Some(Action::Find) {
+            self.find.panel(ui, &mut canvas, t);
+        }
         if let Some(n) = goto {
             self.page = n
         }
@@ -285,7 +296,7 @@ impl Shell {
             self.side.thumbs.clear();
             self.editor.clear_position();
         }
-        if let Some(hit) = self.find.target {
+        if let Some(hit) = &self.find.target {
             self.page = hit.page
         }
         self.page = self.page.clamp(0, self.count - 1);
@@ -351,7 +362,7 @@ impl Shell {
                 self.pan = 0.;
             }
         }
-        if let Some(hit) = self.find.target {
+        if let Some(hit) = &self.find.target {
             if let Some(Some(sheet)) = self.pages.get(&hit.page) {
                 if let Some(letter) = sheet.letters.get(hit.start) {
                     let page = &self.layout.pages[hit.page as usize];
@@ -540,6 +551,7 @@ impl Shell {
                 let start = self.find.next;
                 self.reader.request(Job::Find {
                     query: self.find.query.clone(),
+                    case_sensitive: self.find.case_sensitive,
                     start,
                     end: (start + 8).min(self.count),
                 });

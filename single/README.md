@@ -14,7 +14,7 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - F switches between fitting the page and fitting its width. View also contains zoom and rotation. Each page keeps its own aspect ratio.
 - F9 toggles the sidebar. Its bottom switcher selects thumbnails, embedded chapters or window-local bookmarks. Ctrl+B toggles a personal bookmark.
 - Drag over text to select within one page. Ctrl+C copies it. Drag blank areas to pan. Tools → Select text toggles selection from the nearest character.
-- Ctrl+F starts a case-insensitive literal search. Use Enter or F3 to advance, Shift+F3 to go back and Esc to dismiss. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
+- Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
 ## M04 page export

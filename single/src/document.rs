@@ -36,8 +36,10 @@ pub struct Letter {
     pub value: char,
     pub bounds: [f32; 4],
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
+    pub excerpt: String,
+    pub emphasis: std::ops::Range<usize>,
     pub page: i32,
     pub start: usize,
     pub end: usize,
@@ -48,7 +50,12 @@ pub enum Job {
     Save(PathBuf),
     Open(PathBuf),
     Render(Request),
-    Find { query: String, start: i32, end: i32 },
+    Find {
+        query: String,
+        case_sensitive: bool,
+        start: i32,
+        end: i32,
+    },
 }
 pub enum Output {
     Exported(Export, Result<[usize; 2], &'static str>),
@@ -58,6 +65,8 @@ pub enum Output {
     Painted(Request, Result<Raster, &'static str>),
     Found {
         query: String,
+        case_sensitive: bool,
+        start: i32,
         next: i32,
         hits: Vec<Hit>,
         has_text: bool,
@@ -166,7 +175,12 @@ impl Pdf {
                 let r = self.render(&req);
                 Ok(Output::Painted(req, r))
             }
-            Job::Find { query, start, end } => {
+            Job::Find {
+                query,
+                case_sensitive,
+                start,
+                end,
+            } => {
                 let mut hits = Vec::new();
                 let mut has_text = false;
                 let mut skipped = false;
@@ -176,10 +190,12 @@ impl Pdf {
                         continue;
                     };
                     has_text |= letters.iter().any(|c| !c.value.is_whitespace());
-                    hits.extend(matches(page, &letters, &query));
+                    hits.extend(matches(page, &letters, &query, case_sensitive));
                 }
                 Ok(Output::Found {
                     query,
+                    case_sensitive,
+                    start,
                     next: end,
                     hits,
                     has_text,
@@ -539,7 +555,8 @@ fn corpus() {
     assert_eq!(info.chapters[1].depth, 1);
     for page in 0..4 {
         let text = pdf.page_text(page).unwrap();
-        assert_eq!(matches(page, &text, "TIDE").len(), 1);
+        assert_eq!(matches(page, &text, "TIDE", false).len(), 1);
+        assert!(matches(page, &text, "TIDE", true).is_empty());
     }
     pdf.open(std::path::Path::new("fixtures/NoText.pdf"))
         .unwrap();
@@ -571,21 +588,68 @@ fn corpus() {
     assert!(pdf.render(&req).is_ok());
 }
 
-fn matches(page: i32, letters: &[Letter], query: &str) -> Vec<Hit> {
+fn matches(page: i32, letters: &[Letter], query: &str, case_sensitive: bool) -> Vec<Hit> {
     if query.is_empty() {
         return vec![];
     }
     let mut text = String::new();
     let mut offsets = Vec::new();
     for (i, c) in letters.iter().enumerate() {
-        text.extend(c.value.to_lowercase());
+        if case_sensitive {
+            text.push(c.value);
+        } else {
+            text.extend(c.value.to_lowercase());
+        }
         offsets.resize(text.len(), i);
     }
-    text.match_indices(&query.to_lowercase())
-        .map(|(i, s)| Hit {
-            page,
-            start: offsets[i],
-            end: offsets[i + s.len() - 1] + 1,
+    let needle = if case_sensitive {
+        query.to_owned()
+    } else {
+        query.to_lowercase()
+    };
+    text.match_indices(&needle)
+        .map(|(i, s)| {
+            let start = offsets[i];
+            let end = offsets[i + s.len() - 1] + 1;
+            let mut left = start;
+            while left > 0 && start - left < 18 && !matches!(letters[left - 1].value, '\n' | '\r') {
+                left -= 1;
+            }
+            let mut right = end.min(start + 32);
+            while right < letters.len()
+                && right < end + 32
+                && right < start + 54
+                && !matches!(letters[right].value, '\n' | '\r')
+            {
+                right += 1;
+            }
+            let mut excerpt = String::new();
+            if left > 0 && !letters[left - 1].value.is_whitespace() {
+                excerpt.push('…');
+            }
+            excerpt.extend(letters[left..start].iter().map(|l| l.value));
+            let from = excerpt.len();
+            excerpt.extend(letters[start..end.min(right)].iter().map(|l| {
+                if l.value.is_whitespace() {
+                    ' '
+                } else {
+                    l.value
+                }
+            }));
+            let emphasis = from..excerpt.len();
+            if end < right {
+                excerpt.extend(letters[end..right].iter().map(|l| l.value));
+            }
+            if right < letters.len() && !matches!(letters[right].value, '\n' | '\r') {
+                excerpt.push('…');
+            }
+            Hit {
+                emphasis,
+                page,
+                start,
+                end,
+                excerpt,
+            }
         })
         .collect()
 }

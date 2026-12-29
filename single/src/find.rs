@@ -5,6 +5,9 @@ use document::{Hit, Letter};
 pub struct Find {
     pub mode: Option<Action>,
     pub query: String,
+    pub case_sensitive: bool,
+    pub list: bool,
+    follow: bool,
     pub number: String,
     pub next: i32,
     pub results: Vec<Hit>,
@@ -25,7 +28,8 @@ impl Find {
         self.has_text |= text;
         self.skipped |= skipped;
         if self.results.is_empty() && self.mode == Some(Action::Find) {
-            self.target = hits.first().copied();
+            self.target = hits.first().cloned();
+            self.follow = true;
         }
         self.results.extend(hits);
     }
@@ -73,7 +77,7 @@ impl Find {
             TextEdit::singleline(edit)
                 .id_salt(if go { "jump" } else { "search" })
                 .hint_text(if go { "Page number" } else { "Find text" })
-                .desired_width((rect.width() - 289.).clamp(72., 280.)),
+                .desired_width((rect.width() - 370.).clamp(72., 280.)),
         );
         if self.focus {
             response.request_focus();
@@ -104,7 +108,18 @@ impl Find {
             }
             row.label(format!("1 – {count}"));
         } else {
-            if response.changed() {
+            let changed = row
+                .toggle_value(&mut self.case_sensitive, "Aa")
+                .on_hover_text("Match case")
+                .changed();
+            if row
+                .toggle_value(&mut self.list, "Results")
+                .on_hover_text("Show matching pages and excerpts")
+                .changed()
+            {
+                self.follow = true;
+            }
+            if response.changed() || changed {
                 self.next = 0;
                 self.index = 0;
                 self.results.clear();
@@ -127,7 +142,8 @@ impl Find {
                 } else {
                     (self.index + 1) % n
                 };
-                self.target = Some(self.results[self.index]);
+                self.target = Some(self.results[self.index].clone());
+                self.follow = true;
             }
             if enter {
                 response.request_focus()
@@ -165,6 +181,77 @@ impl Find {
             response.surrender_focus();
         }
         jump
+    }
+    pub fn panel(&mut self, ui: &mut Ui, area: &mut Rect, t: Palette) {
+        let width = (area.width() * 0.32).clamp(196., 310.);
+        let rect = Rect::from_min_size(area.min, vec2(width, area.height()));
+        area.min.x += width + 1.;
+        ui.painter().rect_filled(rect, 0, t.paper);
+        let mut panel = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink(6.))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        panel.set_clip_rect(rect);
+        panel.spacing_mut().item_spacing.y = 0.;
+        let mut scroll = ScrollArea::vertical().id_salt("results").auto_shrink(false);
+        let row = 82.;
+        if self.follow {
+            scroll = scroll.vertical_scroll_offset(
+                ((self.index as f32 + 0.5) * row - rect.height() * 0.5).max(0.),
+            );
+            self.follow = false;
+        }
+        scroll.show_rows(&mut panel, row, self.results.len(), |ui, range| {
+            for n in range {
+                let hit = &self.results[n];
+                let (r, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
+                response.widget_info(|| {
+                    WidgetInfo::labeled(
+                        Role::Button,
+                        true,
+                        format!("Page {} {}", hit.page + 1, hit.excerpt),
+                    )
+                });
+                if response.clicked() {
+                    self.index = n;
+                    self.target = Some(hit.clone());
+                }
+                let p = ui.painter().with_clip_rect(r.shrink(2.));
+                if n == self.index || response.hovered() {
+                    p.rect_filled(
+                        r.shrink(2.),
+                        5,
+                        if n == self.index { t.tint } else { t.hover },
+                    );
+                }
+                let at = r.min + vec2(10., 7.);
+                p.text(
+                    at,
+                    Align2::LEFT_TOP,
+                    format!("Page {}", hit.page + 1),
+                    FontId::proportional(12.),
+                    t.accent,
+                );
+                let mut job = text::LayoutJob::default();
+                job.wrap.max_width = r.width() - 20.;
+                job.wrap.max_rows = 3;
+                for (part, color) in [
+                    (&hit.excerpt[..hit.emphasis.start], t.fg),
+                    (&hit.excerpt[hit.emphasis.clone()], t.accent),
+                    (&hit.excerpt[hit.emphasis.end..], t.fg),
+                ] {
+                    job.append(
+                        part,
+                        0.,
+                        TextFormat::simple(FontId::proportional(13.), color),
+                    );
+                }
+                let text = p.layout_job(job);
+                p.galley(at + vec2(0., 19.), text, t.fg);
+            }
+        });
     }
     pub fn mark(&self, p: &Painter, page: i32, letters: &[Letter], rect: Rect) {
         let paint = |a: usize, b: usize, color: Color32| {
