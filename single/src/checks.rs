@@ -545,6 +545,37 @@ pub(super) fn reading_flow() {
     r.settle();
     assert_eq!(r.app.page, 2);
     assert_eq!(r.app.side.bookmarks.len(), 1);
+    r.app.remember_open();
+    r.app.remember_close().unwrap();
+    assert_eq!(r.app.recent.len(), 1);
+    r.app.path = Some("fixtures/NoText.pdf".into());
+    r.app.remember_open();
+    assert_eq!(r.app.recent.len(), 2);
+    r.app.path = None;
+    r.app.count = 0;
+    r.app.page = 0;
+    r.app.rotation = 0;
+    r.app.side = Default::default();
+    r.app.pages.clear();
+    r.app.find = Default::default();
+    r.settle();
+    r.capture("m14-recent");
+    let remove = r
+        .app
+        .recent
+        .iter()
+        .position(|p| p.ends_with("NoText.pdf"))
+        .unwrap();
+    r.click(pos2(869., 218. + 65. * remove as f32));
+    assert_eq!(r.app.recent.len(), 1);
+    assert!(r.app.recent[0].ends_with("Coastal Notes.pdf"));
+    r.press(Key::T, Modifiers::CTRL | Modifiers::SHIFT);
+    assert_eq!((r.app.page, r.app.rotation), (2, 1));
+    assert!(r.app.side.bookmarks.contains_key(&1));
+    r.app.forget(0);
+    assert!(r.app.reopen().is_none());
+    r.app.restore_bookmarks();
+    assert!(r.app.side.bookmarks.contains_key(&1));
     // Keep a single PDFium worker in this test process.
     r.app.path = Some("../tests/corpus/book-1000.pdf".into());
     r.app.count = 0;

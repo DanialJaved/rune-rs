@@ -8,6 +8,7 @@ mod layout;
 mod presentation;
 mod properties;
 mod reading;
+mod recent;
 struct Sheet {
     links: Vec<document::Link>,
     marks: Vec<document::Mark>,
@@ -55,6 +56,7 @@ fn main() -> eframe::Result {
             let owner = window::attach(cc);
             let mut shell = Shell::new(ctx, owner);
             shell.state_root = state::native_root();
+            shell.refresh_recent();
             shell.open_paths(std::env::args_os().skip(1).map(PathBuf::from));
             Ok(Box::new(shell))
         }),
@@ -68,6 +70,8 @@ struct Shell {
     page: i32,
     history: reading::History,
     state_root: Option<PathBuf>,
+    recent: Vec<PathBuf>,
+    resume: Option<f64>,
     rename: Option<(i32, String)>,
     palette: Option<commands::PaletteState>,
     link_page: Option<i32>,
@@ -188,6 +192,8 @@ impl Shell {
             page: 0,
             history: Default::default(),
             state_root: None,
+            recent: vec![],
+            resume: None,
             rename: None,
             palette: None,
             link_page: None,
@@ -365,6 +371,7 @@ impl Shell {
                                     ("Open PDF", "Ctrl+O / Ctrl+T"),
                                     ("Find a command", "Ctrl+K"),
                                     ("New window", "Ctrl+N"),
+                                    ("Reopen closed PDF", "Ctrl+Shift+T"),
                                     ("Close window", "Ctrl+W"),
                                     ("Sidebar", "F9"),
                                     ("Save new PDF copy", "Ctrl+Shift+S"),
@@ -419,6 +426,9 @@ impl Shell {
 }
 
 impl eframe::App for Shell {
+    fn on_exit(&mut self) {
+        let _ = self.remember_close();
+    }
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let t = Palette::new(ui.visuals().dark_mode);
@@ -448,6 +458,13 @@ impl eframe::App for Shell {
         mark(&p, pos2(18., 17.), 18.);
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let loaded = self.path.is_some() && self.error.is_none();
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, Event::WindowFocused(true)))
+        }) {
+            self.refresh_recent();
+        }
         let mut action = menus::show(
             ui,
             loaded,
@@ -458,6 +475,7 @@ impl eframe::App for Shell {
             self.night,
             &self.history,
             self.spread,
+            &self.recent,
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);
@@ -552,8 +570,11 @@ impl eframe::App for Shell {
             13.,
             muted,
         );
+        if self.path.is_none() && !self.recent.is_empty() {
+            action = self.home(ui, canvas, t).or(action);
+        }
         let mut open = action == Some(Action::Open);
-        if self.path.is_none() || self.error.is_some() {
+        if (self.path.is_none() && self.recent.is_empty()) || self.error.is_some() {
             let c = canvas.center();
             mark(&p, c - vec2(0., 86.), 54.);
             label(&p, c - vec2(0., 28.), "Rune", 26., fg);
@@ -596,6 +617,17 @@ impl eframe::App for Shell {
         });
         if open && let Some(path) = window::choose(self.owner) {
             paths.push(path);
+        }
+        match action {
+            Some(Action::Recent(n)) => paths.extend(self.recent.get(n).cloned()),
+            Some(Action::Reopen) => {
+                if let Some(path) = self.reopen() {
+                    paths.push(path)
+                } else {
+                    self.notice = Some("No recently closed PDF is available.".into());
+                }
+            }
+            _ => {}
         }
         if !paths.is_empty() {
             self.open_paths(paths);

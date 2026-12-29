@@ -91,6 +91,9 @@ impl Shell {
             }
         }
         items.push(("Close window", "Ctrl+W", Close));
+        if !self.recent.is_empty() {
+            items.push(("Reopen closed PDF", "Ctrl+Shift+T", Reopen));
+        }
         items
     }
 
@@ -115,6 +118,21 @@ impl Shell {
                     term.split_whitespace().all(|word| words.contains(word))
                 })
                 .collect();
+            let recent = self
+                .recent
+                .iter()
+                .map(|p| {
+                    format!(
+                        "Open recent  ·  {}",
+                        p.file_name().unwrap_or_default().to_string_lossy()
+                    )
+                })
+                .collect::<Vec<_>>();
+            for (i, name) in recent.iter().enumerate() {
+                if name.to_lowercase().contains(&term) {
+                    rows.push((name.as_str(), "", Recent(i)));
+                }
+            }
             let jump;
             if !term.is_empty() && term.bytes().all(|b| b.is_ascii_digit()) {
                 rows.clear();

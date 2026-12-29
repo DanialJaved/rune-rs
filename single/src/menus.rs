@@ -15,6 +15,8 @@ pub enum Action {
     Delete,
     Open,
     New,
+    Reopen,
+    Recent(usize),
     Close,
     Sidebar,
     FitPage,
@@ -82,6 +84,7 @@ pub fn show(
     night: bool,
     history: &super::reading::History,
     spread: super::Spread,
+    recent: &[std::path::PathBuf],
 ) -> Option<Action> {
     let mut action = None;
     let mut bar = ui.new_child(
@@ -96,6 +99,35 @@ pub fn show(
         ui.menu_button("File", |ui| {
             item(ui, &mut action, "Open PDF…", "Ctrl+O", Open, true);
             item(ui, &mut action, "New window", "Ctrl+N", New, true);
+            item(
+                ui,
+                &mut action,
+                "Reopen closed PDF",
+                "Ctrl+Shift+T",
+                Reopen,
+                !recent.is_empty(),
+            );
+            if !recent.is_empty() {
+                ui.menu_button("Open recent", |ui| {
+                    ScrollArea::vertical().max_height(280.).show(ui, |ui| {
+                        for (n, path) in recent.iter().enumerate() {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            if ui
+                                .add(
+                                    Button::new(name.as_ref())
+                                        .truncate()
+                                        .min_size(vec2(220., 25.)),
+                                )
+                                .on_hover_text(path.display().to_string())
+                                .clicked()
+                            {
+                                action = Some(Recent(n));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            }
             ui.separator();
             item(
                 ui,
@@ -348,6 +380,7 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
         return None;
     }
     match key {
+        Key::T if modifiers.ctrl && modifiers.shift => Some(Reopen),
         Key::O | Key::T if modifiers.ctrl => Some(Open),
         Key::K if modifiers.ctrl => Some(Commands),
         Key::N if loaded && modifiers.ctrl && modifiers.shift => Some(Go),

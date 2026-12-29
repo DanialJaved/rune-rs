@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+The home screen, File → Open recent and Ctrl+K show up to 30 recently opened PDFs. Ctrl+Shift+T reopens the most recently closed document while it remains listed. Closing a window saves page, vertical reading position, rotation, zoom and layout. The home screen × removes a recent entry while keeping bookmarks, reading position and the PDF. Paths and view settings stay under `%LOCALAPPDATA%\RuneRS`.
+
 Help → Find a command (Ctrl+K) filters commands by name or shortcut. Type a page number to jump directly. Use the arrow keys and Enter, click a result or dismiss with Esc.
 
 View → Facing pages (Ctrl+3) pairs pages side by side. Separate cover (Ctrl+4) shows the first page alone and pairs the rest. Ctrl+1 switches between continuous scrolling and one spread at a time. Click a page in the active spread to target it for export or bookmarking. Presentation always shows one page.

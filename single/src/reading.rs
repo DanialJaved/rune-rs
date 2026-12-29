@@ -92,6 +92,7 @@ impl Shell {
                 self.sizes = info.sizes;
                 self.count = self.sizes.len() as i32;
                 self.restore_bookmarks();
+                self.remember_open();
                 self.side.chapters = info.chapters;
             }
             Ok(Output::Painted(req, result)) if req.rotation == self.rotation => {
@@ -444,6 +445,10 @@ impl Shell {
             let p = &self.layout.pages[self.page as usize];
             let limit = ((p.row_size.x - view.width()) * 0.5).max(0.);
             self.pan = p.offset.clamp(-limit, limit);
+        }
+        if let Some(fraction) = self.resume.take() {
+            self.scroll += fraction
+                * (self.layout.pages[self.page as usize].row_size.y - view.height()).max(0.) as f64;
         }
         if changed && let Some((at, fraction)) = anchor {
             let p = &self.layout.pages[self.page as usize];

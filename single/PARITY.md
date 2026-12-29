@@ -18,7 +18,8 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [ ] Tile sharpness, prefetch and large-document latency.
 - [x] M12 command palette with filtering and numeric page jumps.
 - [x] M13 named persistent bookmarks per document path.
-- [ ] Recents and thumbnails, position/session restore, reopen, settings, themes and Vim keys.
+- [x] M14 recent documents, reopen and reading position on normal close.
+- [ ] Recent thumbnails, session restore, settings, themes and Vim keys.
 - [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
@@ -26,4 +27,4 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M13 adds bookmarks. Next implement recents and reading position. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.
+M14 adds recent documents. Next implement settings, themes and Vim controls. See README for build, test and private sync instructions. Native PNG picker, browser launch, signed PDFs and physical trackpad still need live checks.
