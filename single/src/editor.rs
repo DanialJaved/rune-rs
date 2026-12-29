@@ -58,7 +58,7 @@ pub struct Editor {
     history: History,
     saved: Vec<Edit>,
     pending: Option<History>,
-    save: Option<PathBuf>,
+    save: Option<(PathBuf, Option<Vec<i32>>)>,
     export: Option<document::Export>,
     export_size: Option<u32>,
     running: bool,
@@ -166,7 +166,7 @@ impl Editor {
     }
     pub fn queue_save(&mut self, path: PathBuf) {
         if !self.busy() {
-            self.save = Some(path)
+            self.save = Some((path, None))
         }
     }
     pub fn schedule(&mut self, reader: &mut Reader) {
@@ -176,8 +176,8 @@ impl Editor {
         if let Some(h) = &self.pending {
             reader.request(Job::Revise(h.edits.clone()));
             self.running = true;
-        } else if let Some(path) = &self.save {
-            reader.request(Job::Save(path.clone()));
+        } else if let Some((path, pages)) = &self.save {
+            reader.request(Job::Save(path.clone(), pages.clone()));
             self.running = true;
         } else if let Some(export) = &self.export {
             reader.request(Job::Export(export.clone()));
@@ -216,8 +216,12 @@ impl Editor {
     }
     pub fn saved(&mut self, path: PathBuf, result: Result<(), &'static str>) {
         self.running = false;
-        self.save = None;
+        let extracted = self.save.take().and_then(|(_, pages)| pages);
         self.message = Some(match result {
+            Ok(()) if extracted.is_some() => format!(
+                "Verified extracted PDF saved to {}\nThe open document is unchanged.",
+                path.display()
+            ),
             Ok(()) => {
                 self.saved = self.history.edits.clone();
                 format!(
@@ -695,6 +699,18 @@ impl Shell {
             }
         }
     }
+    pub(super) fn extraction_pages(&self) -> Vec<i32> {
+        if self.side.selected.is_empty() {
+            vec![self.page]
+        } else {
+            self.side.selected.iter().copied().collect()
+        }
+    }
+    pub(super) fn queue_extract(&mut self, path: PathBuf, pages: Vec<i32>) {
+        if !self.editor.busy() {
+            self.editor.save = Some((path, Some(pages)));
+        }
+    }
     pub(super) fn queue_export(&mut self, path: PathBuf) {
         if let Some(long_edge) = self.editor.export_size.take() {
             self.editor.export = Some(document::Export {
@@ -806,6 +822,14 @@ impl Shell {
                 }
             }
             Some(Action::Export) => self.editor.export_size = Some(2048),
+            Some(Action::Extract) => {
+                let pages = self.extraction_pages();
+                if let Some(source) = &self.path
+                    && let Some(path) = window::extract_as(self.owner, source, &pages)
+                {
+                    self.queue_extract(path, pages);
+                }
+            }
             Some(Action::Save) => {
                 if let Some(source) = &self.path
                     && let Some(path) = window::save_as(self.owner, source)

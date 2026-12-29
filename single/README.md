@@ -36,9 +36,11 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
-## M31 thumbnail selection
+## M31–32 thumbnail selection and extraction
 
-Ctrl+click a thumbnail to toggle it, starting with the current page selected. Shift+click selects a range from the last Ctrl+click or the current page. Ctrl+Shift+click adds a range. Checkmarks show selected pages and the outline tracks the page being read. Click × to clear the selection or click a thumbnail normally to clear and navigate. Page operations are still pending.
+Ctrl+click a thumbnail to toggle it, starting with the current page selected. Shift+click selects a range from the last Ctrl+click or the current page. Ctrl+Shift+click adds a range. Checkmarks show selected pages and the outline tracks the page being read. Click × to clear the selection or click a thumbnail normally to clear and navigate. File → Extract pages to PDF saves the selection in document order or the current page if nothing is selected. Choose an unused filename. Applied edits are included. Extraction keeps the original open with its selection, undo history and unsaved status intact.
+
+Rune checks the reopened page count, dimensions, 256-pixel previews, supported marks and fields before publishing. Signed or copy-restricted PDFs are blocked. PDFium can lose interactive fields during import, so extraction can fail on forms. Use Save as to retain the whole form. View rotation, personal bookmarks and document outlines are excluded. Check links before sharing. Extraction does not sanitize or redact a PDF. The native extraction picker still needs a live check.
 
 ## M24–30 interactive forms
 

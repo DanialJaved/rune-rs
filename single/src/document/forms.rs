@@ -619,6 +619,14 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
             .unwrap()
             .as_nanos()
     ));
+    // Page import can drop the AcroForm dictionary. Never publish that loss.
+    let extracted = req.path.with_extension("pages.pdf");
+    let error = pdf.write_pdf(&extracted, Some(&[0])).unwrap_err();
+    assert!(
+        error.contains("appearance") || error.contains("form verification"),
+        "{error}"
+    );
+    assert!(!extracted.exists());
     pdf.save_copy(&req.path).unwrap();
     assert!(pdf.save_copy(&req.path).is_err());
     let saved = pdf.render(&req).unwrap();

@@ -60,7 +60,7 @@ pub enum Job {
     Properties,
     Export(Export),
     Revise(Vec<Edit>),
-    Save(PathBuf),
+    Save(PathBuf, Option<Vec<i32>>),
     Open(PathBuf),
     Render(Request),
     Find {
@@ -223,8 +223,8 @@ impl Pdf {
                 Ok(Output::Exported(export, result))
             }
             Job::Revise(edits) => Ok(Output::Revised(self.revise(&edits))),
-            Job::Save(path) => {
-                let r = self.save_copy(&path);
+            Job::Save(path, pages) => {
+                let r = self.write_pdf(&path, pages.as_deref());
                 Ok(Output::Saved(path, r))
             }
             Job::Open(path) => self.open(&path).map(Output::Opened),

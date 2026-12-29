@@ -294,6 +294,16 @@ pub(super) fn reading_flow() {
                 .unwrap()
                 .as_nanos()
         ));
+        let extracted = copy.with_extension("pages.pdf");
+        assert_eq!(r.app.extraction_pages(), vec![1]);
+        r.app.side.selected = [1, 3].into();
+        r.app
+            .queue_extract(extracted.clone(), r.app.extraction_pages());
+        r.settle();
+        assert!(extracted.is_file() && r.app.editor.dirty() && r.app.editor.can_undo());
+        assert_eq!(r.app.side.selected, [1, 3].into());
+        r.capture("m32-extracted");
+        r.press(Key::Escape, Modifiers::NONE);
         r.app.editor.queue_save(copy.clone());
         r.settle();
         assert!(!r.app.editor.dirty());

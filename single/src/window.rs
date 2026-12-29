@@ -163,6 +163,21 @@ pub fn save_as(owner: Option<HWND>, source: &std::path::Path) -> Option<PathBuf>
     )
 }
 
+pub fn extract_as(owner: Option<HWND>, source: &std::path::Path, pages: &[i32]) -> Option<PathBuf> {
+    let label = if pages.len() == 1 {
+        format!("page {}", pages[0] + 1)
+    } else {
+        format!("{} selected pages", pages.len())
+    };
+    destination(
+        owner,
+        format!("{} - {label}.pdf", source.file_stem()?.to_string_lossy()),
+        "PDF documents\0*.pdf\0\0",
+        "pdf",
+        &format!("Extract {label} to a new PDF"),
+    )
+}
+
 pub fn export_as(owner: Option<HWND>, source: &std::path::Path, page: i32) -> Option<PathBuf> {
     let suggested = format!(
         "{} - page {}.png",

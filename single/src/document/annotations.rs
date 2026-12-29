@@ -581,7 +581,11 @@ impl Pdf {
         self.changed = changed;
         Ok(())
     }
+    #[cfg(test)]
     pub(super) fn save_copy(&mut self, dest: &Path) -> ResultOf<()> {
+        self.write_pdf(dest, None)
+    }
+    pub(super) fn write_pdf(&mut self, dest: &Path, pages: Option<&[i32]>) -> ResultOf<()> {
         if dest.exists() || dest == self.path {
             return Err("Choose a new filename. Existing files are never replaced.");
         }
@@ -627,7 +631,47 @@ impl Pdf {
             if signed(self.doc) > 0 {
                 return Err("Saving digitally signed PDFs is unavailable.");
             }
-            if save(self.doc, &mut sink, 2) == 0 {
+            let extracted = if let Some(indices) = pages {
+                let permissions = api!(
+                    lib,
+                    FPDF_GetDocPermissions,
+                    unsafe extern "C" fn(Handle) -> u32
+                );
+                if permissions(self.doc) & 16 == 0 {
+                    return Err("This document restricts copying.");
+                }
+                let total = count(self.doc);
+                if indices.is_empty()
+                    || indices.iter().any(|i| !(0..total).contains(i))
+                    || indices.windows(2).any(|p| p[0] >= p[1])
+                {
+                    return Err("Invalid page selection.");
+                }
+                let create = api!(
+                    lib,
+                    FPDF_CreateNewDocument,
+                    unsafe extern "C" fn() -> Handle
+                );
+                let close = api!(lib, FPDF_CloseDocument, unsafe extern "C" fn(Handle));
+                let import = api!(
+                    lib,
+                    FPDF_ImportPagesByIndex,
+                    unsafe extern "C" fn(Handle, Handle, *const i32, u32, i32) -> i32
+                );
+                let doc = create();
+                if doc.is_null() {
+                    return Err("Could not create the extraction PDF.");
+                }
+                let output = Owned(doc, close);
+                if import(doc, self.doc, indices.as_ptr(), indices.len() as u32, 0) == 0 {
+                    return Err("Could not extract the selected pages.");
+                }
+                Some(output)
+            } else {
+                None
+            };
+            let output = extracted.as_ref().map_or(self.doc, |d| d.0);
+            if save(output, &mut sink, 2) == 0 {
                 return Err("PDFium could not write the copy.");
             }
             sink.file
@@ -635,13 +679,54 @@ impl Pdf {
                 .map_err(|_| "Could not finish writing the PDF.")?;
             drop(sink);
             let verify = self.load_copy(&tmp.0)?;
-            if count(verify.0) != count(self.doc) {
+            if count(verify.0) != pages.map_or_else(|| count(self.doc), |p| p.len() as i32) {
                 return Err("Page count verification failed.");
             }
-            for &n in &self.changed {
+            let pairs: Vec<_> = match pages {
+                Some(indices) => indices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &n)| (n, i as i32))
+                    .collect(),
+                None => self.changed.iter().map(|&n| (n, n)).collect(),
+            };
+            for (n, m) in pairs {
+                if pages.is_some() {
+                    let preview = |doc, page| {
+                        self.render_doc(
+                            doc,
+                            &Request {
+                                path: self.path.clone(),
+                                page,
+                                rotation: 0,
+                                thumbnail: true,
+                                bounds: [256; 2],
+                            },
+                        )
+                    };
+                    let a = preview(self.doc, n)?;
+                    let b = preview(verify.0, m)?;
+                    let size = api!(
+                        lib,
+                        FPDF_GetPageSizeByIndexF,
+                        unsafe extern "C" fn(Handle, i32, *mut f32) -> i32
+                    );
+                    let mut src = [0.; 2];
+                    let mut dst = [0.; 2];
+                    if size(self.doc, n, src.as_mut_ptr()) == 0
+                        || size(verify.0, m, dst.as_mut_ptr()) == 0
+                        || src != dst
+                        || a.size != b.size
+                        || a.rgba != b.rgba
+                    {
+                        return Err(
+                            "Extracted page size or appearance changed. No PDF was published.",
+                        );
+                    }
+                }
                 let a = self.page_handle(self.doc, n)?;
-                let b = self.page_handle(verify.0, n)?;
-                if self.fields(self.doc, a.0, n)? != self.fields(verify.0, b.0, n)? {
+                let b = self.page_handle(verify.0, m)?;
+                if self.fields(self.doc, a.0, n)? != self.fields(verify.0, b.0, m)? {
                     return Err("The copy failed form verification.");
                 }
                 let expected = self.marks(a.0, 0)?;
@@ -662,6 +747,9 @@ impl Pdf {
                     return Err("The copy failed annotation verification.");
                 }
             }
+        }
+        if stamp(&self.path) != self.original {
+            return Err("Source changed during save.");
         }
         tmp.publish(dest)
     }
@@ -779,6 +867,26 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     });
     pdf.revise(&changes).unwrap();
     assert!(pdf.save_copy(&source).is_err());
+    let extracted = copy.with_extension("pages.pdf");
+    for invalid in [&[][..], &[-1], &[4], &[2, 1], &[0, 0]] {
+        assert!(pdf.write_pdf(&extracted, Some(invalid)).is_err());
+        assert!(!extracted.exists());
+    }
+    pdf.write_pdf(&extracted, Some(&[0, 2])).unwrap();
+    assert!(pdf.write_pdf(&extracted, Some(&[1])).is_err());
+    let subset = pdf.load_copy(&extracted).unwrap();
+    let first = pdf.render_doc(subset.0, &req).unwrap();
+    assert_eq!(first.marks[4].contents, "Review — Å");
+    assert!(
+        pdf.render_doc(
+            subset.0,
+            &Request {
+                page: 2,
+                ..req.clone()
+            }
+        )
+        .is_err()
+    );
     pdf.save_copy(&copy).unwrap();
     assert!(pdf.save_copy(&copy).is_err());
     assert_eq!(std::fs::read(&source).unwrap(), original);

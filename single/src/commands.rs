@@ -76,6 +76,7 @@ impl Shell {
                 items.extend([
                     ("Save as…", "Ctrl+Shift+S", Save),
                     ("Export page as PNG…", "Ctrl+Shift+E", Export),
+                    ("Extract pages to PDF…", "", Extract),
                     ("Presentation", "Ctrl+L", Present),
                     ("Select text", "Alt+V", Select),
                     ("Read", "Esc", ToolMode(Tool::Read)),

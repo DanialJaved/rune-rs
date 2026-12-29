@@ -8,6 +8,7 @@ pub enum Action {
     Jump(i32),
     Save,
     Export,
+    Extract,
     Properties,
     ToolMode(Tool),
     Undo,
@@ -146,6 +147,14 @@ pub fn show(
                 "Export page as PNG…",
                 "Ctrl+Shift+E",
                 Export,
+                loaded && !editor.busy(),
+            );
+            item(
+                ui,
+                &mut action,
+                "Extract pages to PDF…",
+                "",
+                Extract,
                 loaded && !editor.busy(),
             );
             item(ui, &mut action, "Print…", "", Pending, false);
