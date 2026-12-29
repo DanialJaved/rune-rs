@@ -25,6 +25,9 @@ pub enum Action {
     Find,
     Select,
     Go,
+    Back,
+    Forward,
+    SelectPage,
     Bookmark,
     Help,
     About,
@@ -67,6 +70,7 @@ pub fn show(
     editor: &super::editor::Editor,
     single_page: bool,
     night: bool,
+    history: &super::reading::History,
 ) -> Option<Action> {
     let mut action = None;
     let mut bar = ui.new_child(
@@ -103,6 +107,22 @@ pub fn show(
             item(ui, &mut action, "Close window", "Ctrl+W", Close, true);
         });
         ui.menu_button("View", |ui| {
+            item(
+                ui,
+                &mut action,
+                "Back",
+                "Alt+←",
+                Back,
+                loaded && !history.back.is_empty(),
+            );
+            item(
+                ui,
+                &mut action,
+                "Forward",
+                "Alt+→",
+                Forward,
+                loaded && !history.forward.is_empty(),
+            );
             item(ui, &mut action, "Go to page…", "Ctrl+G", Go, loaded);
             item(
                 ui,
@@ -170,13 +190,21 @@ pub fn show(
             ui.separator();
             item(ui, &mut action, "Find text…", "Ctrl+F", Find, loaded);
             item(ui, &mut action, "Select text", "Alt+V", Select, loaded);
+            item(
+                ui,
+                &mut action,
+                "Select page text",
+                "Ctrl+A",
+                SelectPage,
+                loaded,
+            );
             ui.separator();
             for (tool, key) in [
                 (Tool::Read, "Esc"),
                 (Tool::Inspect, ""),
                 (Tool::Draw(Kind::Highlight), "Ctrl+H"),
                 (Tool::Draw(Kind::Underline), "Ctrl+U"),
-                (Tool::Draw(Kind::Strike), ""),
+                (Tool::Draw(Kind::Strike), "Ctrl+Shift+X"),
                 (Tool::Draw(Kind::Ink), "Ctrl+E"),
                 (Tool::Draw(Kind::Note), "Ctrl+6"),
             ] {
@@ -230,13 +258,18 @@ fn shortcut(event: &Event, loaded: bool) -> Option<Action> {
     }
     match key {
         Key::O | Key::T if modifiers.ctrl => Some(Open),
+        Key::N if loaded && modifiers.ctrl && modifiers.shift => Some(Go),
         Key::N if modifiers.ctrl => Some(New),
+        Key::ArrowLeft if loaded && modifiers.alt => Some(Back),
+        Key::ArrowRight if loaded && modifiers.alt => Some(Forward),
         Key::W | Key::F4 if modifiers.ctrl => Some(Close),
         Key::F1 => Some(Help),
         Key::F9 if loaded => Some(Sidebar),
         Key::V if loaded && modifiers.alt => Some(Select),
         _ if !loaded || !modifiers.ctrl => None,
         Key::S => Some(Save),
+        Key::A => Some(SelectPage),
+        Key::X if modifiers.shift => Some(ToolMode(Tool::Draw(Kind::Strike))),
         Key::Z if modifiers.shift => Some(Redo),
         Key::Z => Some(Undo),
         Key::Y => Some(Redo),

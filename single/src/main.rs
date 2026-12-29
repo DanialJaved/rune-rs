@@ -59,6 +59,7 @@ struct Shell {
     reader: Reader,
     path: Option<PathBuf>,
     page: i32,
+    history: reading::History,
     count: i32,
     pages: std::collections::HashMap<i32, Option<Sheet>>,
     sizes: Vec<[f32; 2]>,
@@ -169,6 +170,7 @@ impl Shell {
             reader: Reader::start(move || ctx.request_repaint()),
             path: None,
             page: 0,
+            history: Default::default(),
             count: 0,
             pages: Default::default(),
             sizes: vec![],
@@ -312,34 +314,43 @@ impl Shell {
                     ui.label("Rune  ·  Single-document prototype");
                     ui.label("Rust, egui and PDFium");
                 } else {
-                    Grid::new("keys").spacing(vec2(32., 7.)).show(ui, |ui| {
-                        for (title, key) in [
-                            ("Open PDF", "Ctrl+O / Ctrl+T"),
-                            ("New window", "Ctrl+N"),
-                            ("Close window", "Ctrl+W"),
-                            ("Sidebar", "F9"),
-                            ("Save new PDF copy", "Ctrl+Shift+S"),
-                            ("Export page as PNG", "Ctrl+Shift+E"),
-                            ("Highlight / underline", "Ctrl+H / Ctrl+U"),
-                            ("Pen / note", "Ctrl+E / Ctrl+6"),
-                            ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
-                            ("Find / next match", "Ctrl+F / F3"),
-                            ("Go to page", "Ctrl+G"),
-                            ("Single / continuous", "Ctrl+1"),
-                            ("Night mode", "Ctrl+I"),
-                            ("Select text / copy", "Drag over text / Ctrl+C"),
-                            ("Bookmark", "Ctrl+B"),
-                            ("Turn page", "← / →"),
-                            ("First / last", "Home / End"),
-                            ("Zoom", "Ctrl++ / Ctrl+−"),
-                            ("Fit page / width", "Ctrl+0 / Ctrl+2"),
-                            ("Rotate right / left", "Ctrl+R / Ctrl+Shift+R"),
-                        ] {
-                            ui.label(title);
-                            ui.label(key);
-                            ui.end_row();
-                        }
-                    });
+                    ScrollArea::vertical()
+                        .max_height(ctx.content_rect().height() * 0.72)
+                        .show(ui, |ui| {
+                            Grid::new("keys").spacing(vec2(32., 7.)).show(ui, |ui| {
+                                for (title, key) in [
+                                    ("Open PDF", "Ctrl+O / Ctrl+T"),
+                                    ("New window", "Ctrl+N"),
+                                    ("Close window", "Ctrl+W"),
+                                    ("Sidebar", "F9"),
+                                    ("Save new PDF copy", "Ctrl+Shift+S"),
+                                    ("Export page as PNG", "Ctrl+Shift+E"),
+                                    ("Highlight / underline", "Ctrl+H / Ctrl+U"),
+                                    ("Pen / note", "Ctrl+E / Ctrl+6"),
+                                    ("Undo / redo", "Ctrl+Z / Ctrl+Y"),
+                                    ("Find / next match", "Ctrl+F / F3"),
+                                    ("Go to page", "Ctrl+G / Ctrl+Shift+N"),
+                                    ("Back / forward", "Alt+← / Alt+→"),
+                                    ("Screen down / up", "Space / Shift+Space"),
+                                    ("Jump ten pages", "Shift+PgUp / PgDn"),
+                                    ("Select page text", "Ctrl+A"),
+                                    ("Strikeout", "Ctrl+Shift+X"),
+                                    ("Single / continuous", "Ctrl+1"),
+                                    ("Night mode", "Ctrl+I"),
+                                    ("Select text / copy", "Drag over text / Ctrl+C"),
+                                    ("Bookmark", "Ctrl+B"),
+                                    ("Turn page", "← / →"),
+                                    ("First / last", "Home / End"),
+                                    ("Zoom", "Ctrl++ / Ctrl+−"),
+                                    ("Fit page / width", "Ctrl+0 / Ctrl+2"),
+                                    ("Rotate right / left", "Ctrl+R / Ctrl+Shift+R"),
+                                ] {
+                                    ui.label(title);
+                                    ui.label(key);
+                                    ui.end_row();
+                                }
+                            });
+                        });
                 }
             });
             if !shown || ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -394,6 +405,7 @@ impl eframe::App for Shell {
             &self.editor,
             self.single_page,
             self.night,
+            &self.history,
         );
         if loaded && sidebar::toggle(ui, t) {
             action = Some(Action::Sidebar);

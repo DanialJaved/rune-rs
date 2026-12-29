@@ -1,4 +1,26 @@
 use super::*;
+#[derive(Default)]
+pub struct History {
+    pub back: Vec<i32>,
+    pub forward: Vec<i32>,
+}
+
+impl History {
+    fn move_to(&mut self, current: i32, forward: bool) -> Option<i32> {
+        let (from, to) = if forward {
+            (&mut self.forward, &mut self.back)
+        } else {
+            (&mut self.back, &mut self.forward)
+        };
+        while let Some(page) = from.pop() {
+            if page != current {
+                to.push(current);
+                return Some(page);
+            }
+        }
+        None
+    }
+}
 // Transform display pixels only, including any renders already in flight.
 fn display_image(size: [usize; 2], mut rgba: Vec<u8>, night: bool) -> ColorImage {
     if night {
@@ -63,6 +85,7 @@ impl Shell {
                 ctx.request_repaint();
             }
             Ok(Output::Opened(info)) => {
+                self.history = Default::default();
                 self.sizes = info.sizes;
                 self.count = self.sizes.len() as i32;
                 self.side.chapters = info.chapters;
@@ -186,12 +209,63 @@ impl Shell {
             Some(Action::ZoomOut) => self.zoom = (self.zoom / 1.25).max(0.25),
             _ => {}
         }
-        if keyboard {
-            if key(Key::ArrowLeft) || key(Key::PageUp) {
+        let navigating = matches!(action, Some(Action::Back | Action::Forward));
+        if navigating {
+            self.find.target = None;
+            if let Some(page) = self.history.move_to(old, action == Some(Action::Forward)) {
+                self.page = page;
+            }
+        } else if keyboard {
+            if action == Some(Action::SelectPage) {
+                self.find.selection = self
+                    .pages
+                    .get(&self.page)
+                    .and_then(Option::as_ref)
+                    .and_then(|sheet| sheet.letters.len().checked_sub(1))
+                    .map(|last| (self.page, 0, last));
+            }
+            if key(Key::ArrowLeft) {
                 self.page -= 1;
             }
-            if key(Key::ArrowRight) || key(Key::PageDown) {
+            if key(Key::ArrowRight) {
                 self.page += 1;
+            }
+            let turn = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    Event::Key {
+                        key: key @ (Key::Space | Key::PageUp | Key::PageDown),
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                })
+            });
+            if let Some((key, m)) = turn {
+                let dir = if key == Key::PageUp || (key == Key::Space && m.shift) {
+                    -1
+                } else {
+                    1
+                };
+                if key != Key::Space && m.shift {
+                    self.page += dir * 10;
+                } else if key != Key::Space && (m.ctrl || self.single_page) {
+                    self.page += dir;
+                } else {
+                    let (origin, span, _) = if self.layout.pages.is_empty() {
+                        (0., 0., 0.)
+                    } else {
+                        self.scroll_limits(view)
+                    };
+                    if self.single_page
+                        && ((dir > 0 && self.scroll >= origin + span)
+                            || (dir < 0 && self.scroll <= origin))
+                    {
+                        self.page += dir;
+                    } else {
+                        self.scroll += dir as f64 * view.height() as f64 * 0.9;
+                    }
+                }
             }
             if key(Key::Home) {
                 self.page = 0;
@@ -215,6 +289,15 @@ impl Shell {
             self.page = hit.page
         }
         self.page = self.page.clamp(0, self.count - 1);
+        if self.page != old && !navigating {
+            if self.history.back.len() >= 256 {
+                self.history.back.remove(0);
+            }
+            if self.history.back.last() != Some(&old) {
+                self.history.back.push(old);
+            }
+            self.history.forward.clear();
+        }
         let changed = self.layout.update(
             &self.sizes,
             view.size(),

@@ -1,0 +1,23 @@
+# Rune RS parity ledger
+
+Reference snapshot: read-only `D:\code\rune` at 539a9d8. Compare MainWindow.xaml and its handlers, Controls/PdfViewer partials, PresentationView, ShortcutCatalog, Services and Rune.Engine. Check behaviour against code and fixtures. A visible menu entry alone is not evidence.
+
+Keep independent document windows in place of tabs, the left sidebar, File/View/Tools/Help menus and new-file-only saves. Adapt tab actions to windows. Never overwrite source PDFs. Run GUI checks offscreen or on the secondary monitor only.
+
+## Status
+
+- [x] M01–04 baseline: continuous and single-page reading, thumbnails, outline, local bookmarks, search, selection, editable markup, pen, notes, undo, verified PDF copies, night mode and PNG export.
+- [x] M05 navigation: jump history, screen and ten-page keys, select current page text, shortcut help.
+- [ ] Full screen, presentation, touch navigation and keep-awake behaviour.
+- [ ] Match case, searchable result snippets, fast navigation and internal and confirmed web links.
+- [ ] Properties, font inventory, signature details, password prompts and permission handling.
+- [ ] Facing layouts, actual size, automatic and preset zoom, cursor anchoring, tile sharpness, prefetch and large-document latency.
+- [ ] Named persistent bookmarks, recents and thumbnails, position/session restore, reopen, settings, themes, Vim keys and command palette.
+- [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
+- [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
+- [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
+- [ ] Polish review: home, toolbar affordances, icons, contextual menus, focus/accessibility, feedback, narrow windows, DPI, touch and keyboard. Compare screenshots and timings with WinUI before claiming parity.
+
+## Handoff
+
+M05 adds navigation. Next implement View full screen and presentation. See README for build, test and private sync instructions. Native PNG picker and physical trackpad still need live checks.

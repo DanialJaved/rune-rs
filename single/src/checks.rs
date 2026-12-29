@@ -421,6 +421,21 @@ pub(super) fn reading_flow() {
     r.step(vec![Event::Text("941".into())]);
     r.press(Key::Enter, Modifiers::NONE);
     assert_eq!(r.app.page, 940);
+    r.press(Key::ArrowLeft, Modifiers::ALT);
+    assert_eq!(r.app.page, 999);
+    r.press(Key::ArrowRight, Modifiers::ALT);
+    assert_eq!(r.app.page, 940);
+    r.press(Key::PageDown, Modifiers::SHIFT);
+    assert_eq!(r.app.page, 950);
+    r.press(Key::ArrowLeft, Modifiers::ALT);
+    r.press(Key::PageUp, Modifiers::CTRL);
+    assert_eq!(r.app.page, 939);
+    assert!(r.app.history.forward.is_empty());
+    r.press(Key::A, Modifiers::CTRL);
+    assert_eq!(r.app.find.selection.unwrap().0, 939);
+    r.press(Key::Escape, Modifiers::NONE);
+    r.press(Key::Space, Modifiers::NONE);
+    assert_eq!(r.app.page, 940);
     r.capture("page-941");
     r.app.path = Some("fixtures/NoText.pdf".into());
     r.app.count = 0;
@@ -487,7 +502,7 @@ impl TestReader {
             self.step(vec![]);
         }
         self.capture("m02-tools");
-        self.click(pos2(175., 187.));
+        self.click(pos2(175., 216.));
         assert_eq!(self.app.editor.tool, editor::Tool::Inspect);
         self.click(note);
         assert!(self.app.editor.deletable());
