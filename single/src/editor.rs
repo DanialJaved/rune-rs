@@ -35,6 +35,13 @@ struct StampDrag {
     resize: bool,
     preview: Rect,
 }
+struct FieldDraft {
+    page: i32,
+    field: document::Field,
+    text: String,
+    choice: Option<usize>,
+    focus: bool,
+}
 struct Draft {
     style: Option<document::BoxStyle>,
     page: i32,
@@ -60,6 +67,7 @@ pub struct Editor {
     selected: Option<(i32, Mark)>,
     stroke: Option<(i32, Vec<[f32; 2]>)>,
     draft: Option<Draft>,
+    field: Option<FieldDraft>,
     confirm: bool,
     discard: bool,
     message: Option<String>,
@@ -74,6 +82,29 @@ impl Editor {
                 self.picture = Some(pic);
             }
             Err(e) => self.message = Some(e.into()),
+        }
+    }
+    pub fn activate_field(&mut self, page: i32, a: &document::Field) {
+        if a.locked || self.busy() || self.blocked() {
+            return;
+        }
+        self.clear_position();
+        if matches!(a.kind, 2 | 3) {
+            if a.kind == 2 || !a.checked {
+                self.add(
+                    page,
+                    0,
+                    Change::Fill(a.index, a.name.clone(), document::Fill::Check(!a.checked)),
+                );
+            }
+        } else {
+            self.field = Some(FieldDraft {
+                page,
+                field: a.clone(),
+                text: a.value.replace("\r\n", "\n").replace('\r', "\n"),
+                choice: a.choice,
+                focus: true,
+            });
         }
     }
     pub fn clear_position(&mut self) {
@@ -94,10 +125,14 @@ impl Editor {
         self.pending.is_some() || self.save.is_some() || self.export.is_some()
     }
     pub fn dirty(&self) -> bool {
-        self.history.edits != self.saved || self.pending.is_some() || self.draft.is_some()
+        self.history.edits != self.saved
+            || self.pending.is_some()
+            || self.draft.is_some()
+            || self.field.is_some()
     }
     pub fn blocked(&self) -> bool {
         self.draft.is_some()
+            || self.field.is_some()
             || self.signature.is_some()
             || self.confirm
             || self.message.is_some()
@@ -146,7 +181,8 @@ impl Editor {
                 Ok(()) => {
                     self.history = h;
                     self.clear_position();
-                    self.draft = None
+                    self.draft = None;
+                    self.field = None;
                 }
                 Err(s) => self.message = Some(s.into()),
             }
@@ -226,7 +262,7 @@ impl Editor {
     ) {
         if self.confirm {
             Modal::new(Id::unique("discard")).show(ctx, |ui| {
-                ui.heading("Discard unsaved annotations?");
+                ui.heading("Discard unsaved changes?");
                 ui.label("Keep reading to save a separate copy with Ctrl+Shift+S.");
                 ui.horizontal(|ui| {
                     if ui.button("Keep reading").clicked()
@@ -272,6 +308,63 @@ impl Editor {
                     self.message = None;
                 }
             });
+        } else if let Some(d) = &mut self.field {
+            let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
+            let mut apply = ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
+            Modal::new(Id::unique("form value")).show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 60.).clamp(160., 380.));
+                ui.heading("Fill form");
+                ui.label(&d.field.name);
+                let changed = if d.field.kind == 6 {
+                    let edit = if d.field.multiline {
+                        TextEdit::multiline(&mut d.text).desired_rows(4)
+                    } else {
+                        TextEdit::singleline(&mut d.text)
+                    };
+                    let response = ui.add(
+                        edit.id_salt((d.page, d.field.index))
+                            .desired_width(f32::INFINITY)
+                            .char_limit(8000),
+                    );
+                    if d.focus {
+                        response.request_focus();
+                        d.focus = false;
+                    }
+                    d.text != d.field.value.replace("\r\n", "\n").replace('\r', "\n")
+                } else {
+                    ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                        for (i, s) in d.field.options.iter().enumerate() {
+                            ui.selectable_value(&mut d.choice, Some(i), s);
+                        }
+                    });
+                    d.choice != d.field.choice
+                };
+                ui.separator();
+                ui.horizontal(|ui| {
+                    apply |= ui
+                        .add_enabled(changed, Button::new("Apply  ·  Ctrl+Enter"))
+                        .clicked();
+                    cancel |= ui.button("Cancel").clicked();
+                });
+                apply &= changed;
+            });
+            if !self.busy() {
+                if cancel {
+                    self.field = None
+                } else if apply {
+                    let d = self.field.as_ref().unwrap();
+                    let value = if d.field.kind == 6 {
+                        document::Fill::Text(d.text.clone())
+                    } else {
+                        document::Fill::Choice(d.choice.unwrap())
+                    };
+                    self.add(
+                        d.page,
+                        0,
+                        Change::Fill(d.field.index, d.field.name.clone(), value),
+                    );
+                }
+            }
         } else if let Some(pad) = &mut self.signature {
             match pad.show(ctx, owner, root) {
                 signature::Outcome::Cancel => self.signature = None,

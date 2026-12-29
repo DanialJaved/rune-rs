@@ -29,12 +29,13 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M22 PNG picture stamps with proportional resize, move and reopen checks.
 - [x] M23 visual signature pad with drawing, Windows fonts, PNG import, optional local library and removal.
 - [ ] Underline, justification, inline text editing, WinUI stamp import, wider character support, other image formats and signature background refinement.
-- [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
+- [x] M24 AcroForm drawing, text entry, dropdown and checkbox edits, history and reopened value checks on edited pages.
+- [ ] Inline form navigation, radio/list and shared-widget fixtures, field formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
 - [ ] Polish review: home, toolbar affordances, icons, contextual menus, focus/accessibility, feedback, narrow windows, DPI, touch and keyboard. Compare screenshots and timings with WinUI before claiming parity.
 
 ## Handoff
 
-M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. M19 adds drawing styles. M20 adds the eraser. M21 adds text stamps with printable ASCII and hard line breaks. M22 supports PNG placement, movement and aspect-locked resizing. Native picture picker unverified. M23 supports reusable visual signatures. Next compare WinUI form controls, editing, formatting and verification. Include image import and text styling gaps in later polish. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
+M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. M18 adds note editing beyond the WinUI add/delete flow. M19 adds drawing styles. M20 adds the eraser. M21 adds text stamps with printable ASCII and hard line breaks. M22 supports PNG placement, movement and aspect-locked resizing. Native picture picker unverified. M23 supports reusable visual signatures. M24 uses a field dialog and PDFium form events. Synthetic text, dropdown and checkbox round trips matched values and pixels. Next extend form fixtures and formatting. XFA, scripts and submission stay disabled. Include image import and text styling gaps in later polish. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
 
 At roughly 60–70% context, finish a safe checkpoint and hand off in a fresh Rune Rust project chat with the verified commit, annotated tag, checklist and immediate next steps. Keep only one chat working.

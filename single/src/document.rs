@@ -16,6 +16,7 @@ pub struct Request {
 }
 
 pub struct Raster {
+    pub fields: Vec<Field>,
     pub links: Vec<Link>,
     pub marks: Vec<Mark>,
     pub letters: Vec<Letter>,
@@ -140,6 +141,8 @@ macro_rules! api {
     };
 }
 mod annotations;
+mod forms;
+pub use forms::{Field, Fill};
 mod picture;
 mod text;
 pub use picture::Picture;
@@ -538,9 +541,10 @@ impl Pdf {
             if p.is_null() {
                 return Err("Could not load page");
             }
+            let _page = annotations::Owned(p, release);
+            let form = self.form(doc, p, req.page)?;
             let (w, h) = (width(p), height(p));
             if !(w.is_finite() && h.is_finite() && w > 0. && h > 0.) {
-                release(p);
                 return Err("Invalid page size");
             }
             let (w, h) = if req.rotation % 2 == 1 {
@@ -557,11 +561,18 @@ impl Pdf {
             let mut rgba = vec![255; (w * h * 4) as usize];
             let b = bitmap(w, h, 4, rgba.as_mut_ptr().cast(), w * 4);
             if b.is_null() {
-                release(p);
                 return Err("Could not allocate page");
             }
             render(b, p, 0, 0, w, h, req.rotation, 0x11); // annotations + reverse byte order
-            destroy(b);
+            let bitmap_guard = annotations::Owned(b, destroy);
+            let mut fields = vec![];
+            if let Some(form) = form {
+                form.draw(b, w, h, req.rotation)?;
+                if !req.thumbnail {
+                    fields = form.fields(req.rotation).unwrap_or_default();
+                }
+            }
+            drop(bitmap_guard);
             let links = if req.thumbnail {
                 Vec::new()
             } else {
@@ -577,8 +588,9 @@ impl Pdf {
             } else {
                 self.marks(p, req.rotation).unwrap_or_default()
             };
-            release(p);
+
             Ok(Raster {
+                fields,
                 links,
                 marks,
                 letters,
@@ -664,6 +676,7 @@ fn corpus() {
             .iter()
             .any(|(label, value)| *label == "Form" && value == "AcroForm")
     );
+    forms::round_trip(&mut pdf);
     pdf.open(std::path::Path::new("fixtures/NoText.pdf"))
         .unwrap();
     assert!(pdf.page_text(0).unwrap().is_empty());

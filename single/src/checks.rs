@@ -727,6 +727,44 @@ pub(super) fn reading_flow() {
         assert!(r.app.editor.web.is_none());
         r.press(Key::R, Modifiers::CTRL);
     }
+    r.app.path = Some("../tests/corpus/form.pdf".into());
+    r.app.count = 0;
+    r.app.pages.clear();
+    r.app.layout = Default::default();
+    r.app.side = Default::default();
+    r.app.find = Default::default();
+    r.app.editor = Default::default();
+    r.settle();
+    let field = |r: &TestReader, i: usize| r.app.pages[&0].as_ref().unwrap().fields[i].clone();
+    let point = |r: &TestReader, i| {
+        let page = r.app.layout.pages[0].rect(
+            Rect::from_min_max(pos2(229., 51.), pos2(1008., 700.)),
+            r.app.scroll,
+            r.app.pan,
+            1.,
+        );
+        let [x, y, a, b] = field(r, i).bounds;
+        page.min + vec2(x + a, y + b) * 0.5 * page.size()
+    };
+    r.click(point(&r, 0));
+    assert!(r.app.editor.blocked());
+    r.step(vec![Event::Text("Ada Lovelace".into())]);
+    r.settle();
+    r.capture("m24-entry");
+    r.press(Key::Enter, Modifiers::CTRL);
+    assert_eq!(field(&r, 0).value, "Ada Lovelace");
+    r.click(point(&r, 1));
+    assert!(r.app.editor.blocked());
+    r.press(Key::Escape, Modifiers::NONE);
+    r.press(Key::R, Modifiers::CTRL);
+    r.click(point(&r, 2));
+    assert!(field(&r, 2).checked);
+    r.press(Key::Z, Modifiers::CTRL);
+    assert!(!field(&r, 2).checked);
+    r.press(Key::Y, Modifiers::CTRL);
+    assert!(field(&r, 2).checked);
+    r.press(Key::R, Modifiers::CTRL | Modifiers::SHIFT);
+    r.capture("m24-filled");
 }
 
 impl TestReader {

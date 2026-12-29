@@ -130,6 +130,7 @@ impl Shell {
                     self.pages.insert(
                         req.page,
                         result.ok().map(|r| Sheet {
+                            fields: r.fields,
                             links: r.links,
                             texture: ctx.load_texture(
                                 "page",
@@ -648,7 +649,46 @@ impl Shell {
                     {
                         cursor = CursorIcon::Text;
                     }
+                    let mut on_field = false;
+                    if reading && !self.find.select_mode && self.editor.tool == editor::Tool::Read {
+                        for field in sheet.fields.iter().rev().filter(|a| !a.locked) {
+                            let [a, b, c, d] = field.bounds;
+                            let area = Rect::from_min_max(
+                                r.min + vec2(a, b) * r.size(),
+                                r.min + vec2(c, d) * r.size(),
+                            )
+                            .intersect(r);
+                            let hovered = !on_field
+                                && hand
+                                    .hover_pos()
+                                    .or_else(|| hand.interact_pointer_pos())
+                                    .is_some_and(|pt| area.contains(pt));
+                            p.rect_stroke(
+                                area,
+                                2.,
+                                Stroke::new(
+                                    if hovered { 2. } else { 1. },
+                                    Color32::from_rgba_unmultiplied(
+                                        35,
+                                        128,
+                                        220,
+                                        if hovered { 230 } else { 120 },
+                                    ),
+                                ),
+                                StrokeKind::Inside,
+                            );
+                            if hovered {
+                                on_field = true;
+                                cursor = CursorIcon::PointingHand;
+                                if hand.clicked() {
+                                    self.editor.activate_field(page, field);
+                                    ctx.request_repaint();
+                                }
+                            }
+                        }
+                    }
                     if reading
+                        && !on_field
                         && !self.find.select_mode
                         && self.editor.tool == editor::Tool::Read
                         && let Some(pt) = hand.hover_pos().or_else(|| hand.interact_pointer_pos())

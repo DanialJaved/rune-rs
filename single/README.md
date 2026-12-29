@@ -36,6 +36,12 @@ See the [WinUI parity ledger](PARITY.md) for remaining work and the latest hando
 - Ctrl+F starts a literal search. Use Aa to match case and Results to browse clickable page excerpts in place of the sidebar. Enter or F3 advances, Shift+F3 goes back and Esc dismisses search. Matching follows the PDF text stream. It does not join hyphenated lines or run OCR.
 - In debug builds F12 saves the client area to target/preview-<process-id>.png, replacing the previous capture from that process. Captures may contain document contents.
 
+## M24 interactive forms
+
+With the Hand tool, click a blue outlined field. Choose an option or enter text and use Apply or Ctrl+Enter. Esc cancels. Checkboxes toggle directly. Ctrl+Z and Ctrl+Y work after applying. Save As checks field values, selections and widget geometry on edited pages in the reopened copy. Field outlines are reader controls and stay out of exported images.
+
+The tested AcroForm fixture covers text, a dropdown and a checkbox. Radio buttons and single-select lists need separate fixture checks. Font coverage and field limits depend on the PDF. Rune rejects changes if PDFium reports a different value. Password, file, rich text and multi-select fields, submission, scripts and XFA editing are unavailable. Filling does not flatten the copy.
+
 ## M04 page export
 
 Use File → Export page as PNG (Ctrl+Shift+E) to export the current page. Choose a long edge of 1024, 2048 or 4096 pixels, check the dimensions and choose an unused .png filename. Esc cancels the options dialog.

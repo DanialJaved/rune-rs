@@ -12,6 +12,7 @@ mod recent;
 mod session;
 mod settings;
 struct Sheet {
+    fields: Vec<document::Field>,
     links: Vec<document::Link>,
     marks: Vec<document::Mark>,
     texture: TextureHandle,

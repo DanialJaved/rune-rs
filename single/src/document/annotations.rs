@@ -56,6 +56,7 @@ pub struct Mark {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
+    Fill(i32, String, Fill),
     Markup(Kind, Vec<[f32; 4]>, Paint),
     Ink(Vec<Pt>, Paint),
     Note(Pt, String),
@@ -309,6 +310,12 @@ impl Pdf {
         unsafe {
             let mut pixels = None;
             let kind = match &edit.change {
+                Change::Fill(i, name, value) => {
+                    return self
+                        .form(doc, p, edit.page)?
+                        .ok_or("No interactive form.")?
+                        .fill(*i, name, value);
+                }
                 Change::Picture(..) => Kind::Picture,
                 Change::PlacePicture(index, ..) => {
                     if !self
@@ -524,7 +531,8 @@ impl Pdf {
                     include([x + 10., y + 10.]);
                     self.set_note(h, text)?;
                 }
-                Change::Picture(..)
+                Change::Fill(..)
+                | Change::Picture(..)
                 | Change::PlacePicture(..)
                 | Change::Text(..)
                 | Change::Delete(..)
@@ -547,7 +555,13 @@ impl Pdf {
                 FPDF_GetDocPermissions,
                 unsafe extern "C" fn(Handle) -> u32
             );
-            if permissions(candidate.0) & 32 == 0 {
+            let allowed = permissions(candidate.0);
+            if allowed & (32 | 256) == 0
+                && edits.iter().any(|e| matches!(e.change, Change::Fill(..)))
+            {
+                return Err("Form filling is restricted.");
+            }
+            if allowed & 32 == 0 && edits.iter().any(|e| !matches!(e.change, Change::Fill(..))) {
                 return Err("This document restricts annotations.");
             }
             let signatures = api!(
@@ -626,6 +640,9 @@ impl Pdf {
             for &n in &self.changed {
                 let a = self.page_handle(self.doc, n)?;
                 let b = self.page_handle(verify.0, n)?;
+                if self.fields(self.doc, a.0, n)? != self.fields(verify.0, b.0, n)? {
+                    return Err("The copy failed form verification.");
+                }
                 let expected = self.marks(a.0, 0)?;
                 let actual = self.marks(b.0, 0)?;
                 if expected.len() != actual.len()
