@@ -9,6 +9,7 @@ mod presentation;
 mod properties;
 mod reading;
 mod recent;
+mod session;
 mod settings;
 struct Sheet {
     links: Vec<document::Link>,
@@ -59,7 +60,9 @@ fn main() -> eframe::Result {
             shell.state_root = state::native_root();
             shell.load_settings(&ctx);
             shell.refresh_recent();
-            shell.open_paths(std::env::args_os().skip(1).map(PathBuf::from));
+            let args = std::env::args_os().skip(1).map(PathBuf::from).collect();
+            let paths = shell.start_session(args);
+            shell.open_paths(paths);
             Ok(Box::new(shell))
         }),
     )
@@ -72,6 +75,7 @@ struct Shell {
     page: i32,
     history: reading::History,
     state_root: Option<PathBuf>,
+    session: Option<session::Session>,
     settings: settings::Settings,
     draft: Option<settings::Settings>,
     last_g: Option<f64>,
@@ -181,6 +185,8 @@ fn new_window(path: Option<&PathBuf>) -> std::io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     if let Some(file) = path {
         command.arg(file);
+    } else {
+        command.arg("--new-window");
     }
     command.spawn()?;
     Ok(())
@@ -198,6 +204,7 @@ impl Shell {
             page: 0,
             history: Default::default(),
             state_root: None,
+            session: None,
             settings: Default::default(),
             draft: None,
             last_g: None,

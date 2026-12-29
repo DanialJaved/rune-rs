@@ -21,7 +21,7 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 - [x] M14 recent documents, reopen and reading position on normal close.
 - [x] M15 settings, themes, reading defaults, focus-based keep-awake and Vim keys.
 - [x] M16 optional recent-document previews in memory, compact list when disabled.
-- [ ] Session restore across independent windows.
+- [x] M17 session restore across independent windows. The snapshot records the group at the last successful open.
 - [ ] Annotation colours, sizes, opacity, eraser, edit notes, move/resize, rich text boxes, pictures and reusable drawn/typed/image signatures.
 - [ ] Interactive forms, formatting, recovery, verified flattening, printing and Windows sharing.
 - [ ] Thumbnail multi-select, reorder, insert blank/file, extract, delete, copy/cut/paste across windows, undo and bookmark remapping.
@@ -29,4 +29,6 @@ Keep independent document windows in place of tabs, the left sidebar, File/View/
 
 ## Handoff
 
-M15 settings synced at ee92758 (rune-single-m15-reading-settings). M16 adds recent previews. Next implement session restore without reopening duplicates or interfering with Ctrl+N. See README for build, test and private sync instructions. Native PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
+M16 previews synced at 2b4d72d (rune-single-m16-recent-previews). M17 session restore uses two-process offscreen checks. Next implement note editing and annotation styles. See README for build, test and private sync instructions. Native session startup, PNG picker, browser launch, system theme changes, sleep prevention, signed PDFs and physical trackpad still need live checks.
+
+At roughly 60–70% context, finish a safe checkpoint and hand off in a fresh Rune Rust project chat with the verified commit, annotated tag, checklist and immediate next steps. Keep only one chat working.

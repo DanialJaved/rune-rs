@@ -1,7 +1,7 @@
 use super::*;
 use std::{fs, io, path::Path};
 
-fn entry(root: &Path, path: &Path) -> PathBuf {
+pub(super) fn entry(root: &Path, path: &Path) -> PathBuf {
     let doc = state::document_dir(root, path);
     root.join("recent")
         .join(doc.file_name().unwrap())
@@ -59,6 +59,10 @@ impl Shell {
         };
         if let Err(e) = state::write(&entry(root, path), &absolute.to_string_lossy()) {
             self.notice = Some(format!("Could not update recent documents. {e}"));
+        } else if let Some(session) = &self.session
+            && let Err(e) = session.register(&entry(root, path))
+        {
+            self.notice = Some(format!("Could not update the reading session. {e}"));
         }
         let position = state::document_dir(root, path).join("view");
         if let Ok(text) = fs::read_to_string(position) {

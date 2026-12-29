@@ -182,7 +182,16 @@ pub(super) fn reading_flow() {
     let mut r = TestReader::new("fixtures/Coastal Notes.pdf");
     // Match production isolation: a second process gets a separate PDFium
     // instance and the same source while this process holds unsaved edits.
-    if std::env::var_os("RUNE_TEST_SECOND_WINDOW").is_some() {
+    if let Ok(id) = std::env::var("RUNE_TEST_SECOND_WINDOW") {
+        let root = PathBuf::from(format!("target/session-{}", id.parse::<u128>().unwrap()));
+        let (window, first) = session::Session::join(&root).unwrap();
+        assert!(!first);
+        window
+            .register(&recent::entry(
+                &root,
+                std::path::Path::new("fixtures/NoText.pdf"),
+            ))
+            .unwrap();
         r.settle();
         assert!(r.app.pages[&0].as_ref().unwrap().marks.is_empty());
         r.press(Key::ArrowRight, Modifiers::NONE);
@@ -614,14 +623,15 @@ pub(super) fn reading_flow() {
     }
     r.click(pos2(448., 270.));
     r.click(pos2(318., 299.));
-    r.click(pos2(318., 395.));
+    r.click(pos2(318., 386.));
+    r.click(pos2(318., 410.));
     r.click(pos2(334., 536.));
     r.settle();
     assert!(!r.app.settings.vim && r.app.draft.is_none());
     assert_eq!(r.ctx.theme(), Theme::Light);
     r.app.settings = Default::default();
     r.app.load_settings(&r.ctx);
-    assert!(!r.app.settings.vim && !r.app.settings.previews);
+    assert!(!r.app.settings.vim && !r.app.settings.previews && !r.app.settings.restore);
     r.press(Key::P, Modifiers::NONE);
     assert_eq!(r.app.page, r.app.count - 1);
     r.capture("m15-light");
@@ -771,16 +781,48 @@ impl TestReader {
         } else {
             command.arg("--check-reader");
         }
-        let child = command
-            .env("RUNE_TEST_SECOND_WINDOW", "1")
-            .output()
-            .unwrap();
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_string();
+        let root = PathBuf::from(format!("target/session-{id}"));
+        let (window, first) = session::Session::join(&root).unwrap();
+        assert!(first);
+        let files = vec![
+            PathBuf::from("fixtures/Coastal Notes.pdf"),
+            PathBuf::from("fixtures/NoText.pdf"),
+        ];
+        window.register(&recent::entry(&root, &files[0])).unwrap();
+        let child = command.env("RUNE_TEST_SECOND_WINDOW", id).output().unwrap();
         assert!(
             child.status.success()
                 && (!cfg!(test) || String::from_utf8_lossy(&child.stdout).contains("1 passed")),
             "{}",
             String::from_utf8_lossy(&child.stderr)
         );
+        drop(window);
+        let old_root = self.app.state_root.replace(root);
+        self.app.recent = files.clone();
+        assert_eq!(self.app.start_session(vec![]), files);
+        self.app.session = None;
+        assert!(
+            self.app
+                .start_session(vec!["--new-window".into()])
+                .is_empty()
+        );
+        self.app.session = None;
+        self.app.recent.pop();
+        assert_eq!(self.app.start_session(vec![]), files[..1]);
+        self.app.session = None;
+        self.app.settings.restore = false;
+        assert!(self.app.start_session(vec![]).is_empty());
+        self.app.session = None;
+        self.app.settings.restore = true;
+        assert_eq!(self.app.start_session(vec![files[1].clone()]), files[1..]);
+        self.app.session = None;
+        self.app.recent.clear();
+        self.app.state_root = old_root;
         assert_eq!(
             (self.app.page, self.app.rotation, self.app.zoom),
             (0, 0, 1.)

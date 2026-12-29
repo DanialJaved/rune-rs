@@ -4,6 +4,8 @@ Run `single\target\debug\rune-single.exe` from the Rust checkout. Pass PDF paths
 
 ## Reading
 
+Launching Rune without a file reopens the most recent group of documents in independent windows when no Rune RS window is already running. The group is updated whenever a PDF opens successfully. It includes the windows open together at that point. Each recent path opens once, missing files are skipped, and removing a recent entry excludes it. Ctrl+N and `--new-window` start empty. Passing PDF paths opens just those files. Disable automatic restore in Help → Settings. The session contains recent IDs only. Save edited copies before closing.
+
 The start page renders visible first pages on the PDF worker. Previews stay in memory and disappear when you open a document. Offline placeholders, UNC paths and unreadable files show a PDF icon. Turn off first-page previews in Help → Settings for a compact list.
 
 Help → Settings (Ctrl+,) saves the theme, keyboard navigation and focused-window keep-awake preference locally. Choose whether newly opened documents show the sidebar and use Hand or Select text. Other windows refresh settings on focus. With keyboard navigation enabled, j/k scroll, h/l pan, gg jumps to the first page and Shift+G to the last. Use n/p for next/previous or n/Shift+N to step through active search results outside the search field.

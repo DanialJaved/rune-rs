@@ -8,6 +8,7 @@ pub(super) struct Settings {
     pub vim: bool,
     pub awake: bool,
     pub previews: bool,
+    pub restore: bool,
 }
 
 impl Default for Settings {
@@ -19,6 +20,7 @@ impl Default for Settings {
             vim: true,
             awake: false,
             previews: true,
+            restore: true,
         }
     }
 }
@@ -43,6 +45,7 @@ impl Settings {
                 "vim" => s.vim = value.parse().unwrap_or(s.vim),
                 "awake" => s.awake = value.parse().unwrap_or(s.awake),
                 "previews" => s.previews = value.parse().unwrap_or(s.previews),
+                "restore" => s.restore = value.parse().unwrap_or(s.restore),
                 _ => {}
             }
         }
@@ -51,8 +54,14 @@ impl Settings {
 
     fn encode(self) -> String {
         format!(
-            "theme={:?}\nsidebar={}\nselect={}\nvim={}\nawake={}\npreviews={}\n",
-            self.theme, self.sidebar, self.select, self.vim, self.awake, self.previews
+            "theme={:?}\nsidebar={}\nselect={}\nvim={}\nawake={}\npreviews={}\nrestore={}\n",
+            self.theme,
+            self.sidebar,
+            self.select,
+            self.vim,
+            self.awake,
+            self.previews,
+            self.restore
         )
     }
 }
@@ -73,7 +82,7 @@ impl Shell {
         let mut cancel = false;
         Modal::new(Id::unique("settings")).show(ctx, |ui| {
             ui.set_width(400.);
-            ui.spacing_mut().item_spacing.y = 9.;
+            ui.spacing_mut().item_spacing.y = 7.;
             ui.heading("Settings");
             ui.separator();
             ui.horizontal(|ui|{
@@ -86,6 +95,7 @@ impl Shell {
             ui.label("j/k scroll · h/l pan · gg/G first/last · n/p next/previous page\nn and Shift+N move between active search matches");
             ui.checkbox(&mut s.awake, "Keep the screen awake while reading");
             ui.checkbox(&mut s.previews, "Show first-page previews in recent documents");
+            ui.checkbox(&mut s.restore, "Reopen the last session at startup");
             ui.separator();
             ui.strong("When opening a document");
             ui.checkbox(&mut s.sidebar, "Show the sidebar");
@@ -183,6 +193,7 @@ fn preferences_round_trip() {
         vim: false,
         awake: true,
         previews: false,
+        restore: false,
     };
     assert_eq!(Settings::parse(&s.encode()), s);
     assert_eq!(
