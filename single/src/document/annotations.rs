@@ -10,6 +10,7 @@ const GRID: i32 = 100000;
 pub enum Kind {
     Note = 1,
     Text = 13,
+    Picture = 100, // also a PDF stamp (13)
     Highlight = 9,
     Underline = 10,
     Strike = 12,
@@ -20,6 +21,7 @@ impl Kind {
         match self {
             Self::Note => "Note",
             Self::Text => "Text box",
+            Self::Picture => "Picture",
             Self::Highlight => "Highlight",
             Self::Underline => "Underline",
             Self::Strike => "Strikeout",
@@ -59,6 +61,8 @@ pub enum Change {
     Note(Pt, String),
     EditNote(i32, String),
     Text(Option<i32>, Pt, String, BoxStyle),
+    Picture(Pt, Picture),
+    PlacePicture(i32, Pt, f32),
     Delete(i32, Kind),
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -226,10 +230,13 @@ impl Pdf {
                 let kind = match subtype(h) {
                     13 => {
                         style = self.box_style(h)?;
-                        if style.is_none() {
+                        if style.is_some() {
+                            Kind::Text
+                        } else if self.is_picture(h)? {
+                            Kind::Picture
+                        } else {
                             continue;
                         }
-                        Kind::Text
                     }
                     1 => Kind::Note,
                     9 => Kind::Highlight,
@@ -261,7 +268,7 @@ impl Pdf {
                     .then_some(width);
                 out.push(Mark {
                     anchor: [x, y],
-                    line_end: if style.is_some() {
+                    line_end: if style.is_some() || kind == Kind::Picture {
                         point(r[2], r[1])?
                     } else {
                         [u, v]
@@ -300,7 +307,26 @@ impl Pdf {
         let lib = &self.lib;
         let point = |pt| from_device(lib, p, edit.rotation, pt);
         unsafe {
+            let mut pixels = None;
             let kind = match &edit.change {
+                Change::Picture(..) => Kind::Picture,
+                Change::PlacePicture(index, ..) => {
+                    if !self
+                        .marks(p, edit.rotation)?
+                        .iter()
+                        .any(|m| m.index == *index && m.kind == Kind::Picture && !m.locked)
+                    {
+                        return Err("Picture unavailable or locked.");
+                    }
+                    pixels = Some(self.read_picture(doc, p, *index)?);
+                    let remove = api!(
+                        lib,
+                        FPDFPage_RemoveAnnot,
+                        unsafe extern "C" fn(Handle, i32) -> i32
+                    );
+                    required(remove(p, *index))?;
+                    Kind::Picture
+                }
                 Change::EditNote(index, text) => {
                     if !self
                         .marks(p, edit.rotation)?
@@ -388,7 +414,14 @@ impl Pdf {
                 FPDFAnnot_SetFlags,
                 unsafe extern "C" fn(Handle, i32) -> i32
             );
-            let h = create(p, kind as i32);
+            let h = create(
+                p,
+                if kind == Kind::Picture {
+                    13
+                } else {
+                    kind as i32
+                },
+            );
             if h.is_null() {
                 return Err("Cannot create annotation.");
             }
@@ -399,6 +432,24 @@ impl Pdf {
             }
             .map(u32::from);
             required(flags(h, 4))?;
+            if kind == Kind::Picture {
+                let (pos, width, bitmap) = match &edit.change {
+                    Change::Picture(pos, pic) => (*pos, 144., self.picture_bitmap(pic)?),
+                    Change::PlacePicture(_, pos, width) => {
+                        (*pos, *width, pixels.ok_or("Missing picture.")?)
+                    }
+                    _ => unreachable!(),
+                };
+                return self.attach_picture(
+                    doc,
+                    p,
+                    h,
+                    point(pos)?,
+                    [point([0., 0.])?, point([1., 1.])?],
+                    width,
+                    bitmap,
+                );
+            }
             if let Change::Text(_, pos, text, style) = &edit.change {
                 return self.attach_text(
                     doc,
@@ -473,7 +524,11 @@ impl Pdf {
                     include([x + 10., y + 10.]);
                     self.set_note(h, text)?;
                 }
-                Change::Text(..) | Change::Delete(..) | Change::EditNote(..) => unreachable!(),
+                Change::Picture(..)
+                | Change::PlacePicture(..)
+                | Change::Text(..)
+                | Change::Delete(..)
+                | Change::EditNote(..) => unreachable!(),
             }
             required(set_rect(h, bounds.as_ptr()))
         }
@@ -830,6 +885,49 @@ pub(super) fn round_trip(pdf: &mut Pdf) {
     assert_eq!(after.marks[0].contents, "Later");
     assert!(after.marks[0].bounds[3] < m.bounds[3]);
     assert_eq!(std::fs::read(&source).unwrap(), original);
+    pdf.open(&source).unwrap();
+    let png = copy.with_extension("png");
+    image::RgbaImage::from_fn(80, 40, |x, _| {
+        image::Rgba([255, 0, 0, if x < 40 { 255 } else { 0 }])
+    })
+    .save(&png)
+    .unwrap();
+    let pic = Picture::open(&png).unwrap();
+    let place = |change| Edit {
+        page: 0,
+        rotation: 0,
+        change,
+    };
+    pdf.revise(&[place(Change::Picture([0.1, 0.4], pic))])
+        .unwrap();
+    for (i, width) in [144., 72., 144.].into_iter().enumerate() {
+        if i > 0 {
+            pdf.revise(&[place(Change::PlacePicture(0, [0.45, 0.45], width))])
+                .unwrap();
+        }
+        let path = copy.with_extension(format!("picture{i}.pdf"));
+        pdf.save_copy(&path).unwrap();
+        let r = pdf
+            .render(&Request {
+                path,
+                ..req.clone()
+            })
+            .unwrap();
+        assert_eq!(r.marks[0].kind, Kind::Picture);
+        let [l, t, u, b] = r.marks[0].bounds;
+        assert!(((u - l) * 480. - width).abs() < 0.1 && ((b - t) * 680. - width * 0.5).abs() < 0.1);
+        let red = r
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| p[0] > 230 && p[1] < 20 && p[2] < 20)
+            .count();
+        assert!(
+            (red as f32 - width * width / 4.).abs() < width * 2.,
+            "{red}"
+        );
+        let pixel = (((t * 680. + 5.) as usize) * 480 + (u * 480. - 5.) as usize) * 4;
+        assert_eq!(&r.rgba[pixel..pixel + 3], &clean.rgba[pixel..pixel + 3]);
+    }
     pdf.open(&source).unwrap();
     assert!(
         pdf.render(&Request {

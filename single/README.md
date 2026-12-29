@@ -54,6 +54,7 @@ The Tools menu sets the active tool shown in the title bar. An asterisk marks un
 - Choose Highlight (Ctrl+H), Underline (Ctrl+U) or Strikeout, then drag over text on one page. Choosing a markup tool with text already selected applies it immediately.
 - Tools → Annotation styles saves separate colour and opacity choices for Pen, Highlight, Underline and Strikeout. Pen width ranges from 1 to 12 PDF points. Changes apply to new marks. Reset tool restores one default. Notes keep their fixed colour.
 - Choose Pen (Ctrl+E) and draw. Each stroke is a separate PDF ink annotation.
+- Choose Insert PNG picture, select a PNG and click to place it. Click the picture to select it, drag to move it or drag the blue dot horizontally to resize it proportionally in an upright view. Rune RS pictures remain editable on reopening. PNGs are limited to 8,192 pixels per side and 16 megapixels.
 - Choose Text box (Ctrl+7), click the page, type and press Ctrl+Enter. Use printable ASCII and line breaks. Choose Helvetica, Times or Courier, size, bold, italic, colour and alignment. Rune remembers these preferences for new boxes. Width is in PDF points and zero keeps hard line breaks only. Long words stay intact. Text follows the PDF axes.
 - Use Select annotation on a Rune RS text box to edit it. Drag the selected text to move it or drag the blue dot to change wrapping width. Changes rebuild the stamp at the front of the stack. Other applications' stamps are left alone.
 - Choose Note (Ctrl+6), click a page, enter a comment and press Ctrl+Enter.

@@ -140,7 +140,9 @@ macro_rules! api {
     };
 }
 mod annotations;
+mod picture;
 mod text;
+pub use picture::Picture;
 pub use text::BoxStyle;
 mod export;
 mod links;

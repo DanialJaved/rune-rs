@@ -2233,6 +2233,7 @@ name = "rune-single"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "image",
  "libloading 0.9.1",
  "png",
  "pollster",

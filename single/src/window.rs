@@ -128,8 +128,14 @@ unsafe extern "system" fn frame(
 }
 
 pub fn choose(owner: Option<HWND>) -> Option<PathBuf> {
+    choose_file(owner, "PDF documents\0*.pdf\0\0")
+}
+pub fn choose_picture(owner: Option<HWND>) -> Option<PathBuf> {
+    choose_file(owner, "PNG pictures\0*.png\0\0")
+}
+fn choose_file(owner: Option<HWND>, filter: &str) -> Option<PathBuf> {
     let mut buf = vec![0u16; 32768];
-    let filter: Vec<u16> = "PDF documents\0*.pdf\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let mut options = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner.unwrap_or_default(),

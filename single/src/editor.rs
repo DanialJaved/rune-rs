@@ -54,6 +54,7 @@ pub struct Editor {
     export: Option<document::Export>,
     export_size: Option<u32>,
     running: bool,
+    picture: Option<document::Picture>,
     drag: Option<StampDrag>,
     selected: Option<(i32, Mark)>,
     stroke: Option<(i32, Vec<[f32; 2]>)>,
@@ -64,6 +65,16 @@ pub struct Editor {
     pub web: Option<String>,
 }
 impl Editor {
+    pub(super) fn arm_picture(&mut self, path: &std::path::Path) {
+        match document::Picture::open(path) {
+            Ok(pic) => {
+                self.clear_position();
+                self.tool = Tool::Draw(Kind::Picture);
+                self.picture = Some(pic);
+            }
+            Err(e) => self.message = Some(e.into()),
+        }
+    }
     pub fn clear_position(&mut self) {
         self.selected = None;
         self.drag = None;
@@ -509,7 +520,15 @@ impl Shell {
             action
         };
         match action {
+            Some(Action::ToolMode(Tool::Draw(Kind::Picture))) => {
+                if let Some(path) = window::choose_picture(self.owner) {
+                    self.find.selection = None;
+                    self.find.select_mode = false;
+                    self.editor.arm_picture(&path);
+                }
+            }
             Some(Action::ToolMode(tool)) => {
+                self.editor.picture = None;
                 self.editor.tool = if tool == Tool::Erase && self.editor.tool == tool {
                     Tool::Read
                 } else {
@@ -573,7 +592,7 @@ impl Shell {
         };
         if tool == Tool::Inspect
             && let Some((n, m)) = &self.editor.selected
-            && let Some(mut style) = m.style
+            && (m.style.is_some() || m.kind == Kind::Picture)
             && !m.locked
         {
             let n = *n;
@@ -599,15 +618,23 @@ impl Shell {
                 let delta =
                     ctx.input(|i| i.pointer.latest_pos()).unwrap_or(drag.start) - drag.start;
                 let mut pos = m.anchor;
+                let page_width = self.sizes[n as usize][(self.rotation % 2) as usize];
+                let scale = r.width() / page_width;
+                let mut width = anchor.distance(end) / scale;
+                let mut style = m.style;
                 if drag.resize {
-                    let page_width = self.sizes[n as usize][(self.rotation % 2) as usize];
-                    let scale = r.width() / page_width;
-                    let width = ((anchor.distance(end) + delta.dot(axis)) / scale)
+                    width = ((anchor.distance(end) + delta.dot(axis)) / scale)
                         .round()
                         .clamp(12., 65535.);
-                    style.width = width as u16;
-                    let opposite = initial.center() * 2. - end.to_vec2();
-                    drag.preview = Rect::from_two_pos(opposite, anchor + axis * width * scale);
+                    if let Some(s) = &mut style {
+                        s.width = width as u16;
+                        let opposite = initial.center() * 2. - end.to_vec2();
+                        drag.preview = Rect::from_two_pos(opposite, anchor + axis * width * scale);
+                    } else {
+                        let factor = width * scale / anchor.distance(end).max(0.001);
+                        let far = initial.center() * 2. - anchor.to_vec2();
+                        drag.preview = Rect::from_two_pos(anchor, anchor + (far - anchor) * factor);
+                    }
                 } else {
                     let min = r.min - initial.min;
                     let shift = delta.clamp(min, (r.max - initial.max).max(min));
@@ -615,7 +642,10 @@ impl Shell {
                     pos = local(r, anchor + shift);
                 }
                 if hand.drag_stopped() {
-                    let change = Change::Text(Some(m.index), pos, m.contents.clone(), style);
+                    let change = match style {
+                        Some(style) => Change::Text(Some(m.index), pos, m.contents.clone(), style),
+                        None => Change::PlacePicture(m.index, pos, width),
+                    };
                     self.editor.drag = None;
                     if delta.length() > 1. {
                         self.editor.add(n, self.rotation, change);
@@ -645,6 +675,13 @@ impl Shell {
                                 self.editor
                                     .add(n, self.rotation, Change::Delete(m.index, m.kind));
                             }
+                        }
+                    }
+                    Tool::Draw(Kind::Picture) => {
+                        if let Some(pic) = self.editor.picture.take() {
+                            self.editor
+                                .add(n, self.rotation, Change::Picture(local(r, pt), pic));
+                            self.editor.tool = Tool::Inspect;
                         }
                     }
                     Tool::Draw(k @ (Kind::Note | Kind::Text)) => {
@@ -732,7 +769,7 @@ impl Shell {
                 .drag
                 .as_ref()
                 .map_or_else(|| box_rect(r, m), |d| d.preview);
-            if m.style.is_some() && !m.locked {
+            if (m.style.is_some() || m.kind == Kind::Picture) && !m.locked {
                 let axis = (project(r, m.line_end) - project(r, m.anchor)).normalized();
                 let handle = preview.center() + axis * preview.size() * 0.5 + axis * 8.;
                 p.circle_filled(handle, 5., Color32::from_rgb(44, 129, 239));
@@ -765,6 +802,8 @@ impl Shell {
                 }
                 if m.style.is_some() && !m.locked {
                     ui.weak("Drag text to move. Drag the dot to wrap.");
+                } else if m.kind == Kind::Picture && !m.locked {
+                    ui.weak("Drag to move. Drag the dot to resize proportionally.");
                 }
                 if matches!(m.kind, Kind::Note | Kind::Text) && !m.locked && self.editor.deletable()
                 {

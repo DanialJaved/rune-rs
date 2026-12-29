@@ -89,6 +89,11 @@ impl Shell {
                         ToolMode(Tool::Draw(Kind::Strike)),
                     ),
                     ("Draw with pen", "Ctrl+E", ToolMode(Tool::Draw(Kind::Ink))),
+                    (
+                        "Insert PNG picture",
+                        "",
+                        ToolMode(Tool::Draw(Kind::Picture)),
+                    ),
                     ("Text box", "Ctrl+7", ToolMode(Tool::Draw(Kind::Text))),
                     ("Sticky note", "Ctrl+6", ToolMode(Tool::Draw(Kind::Note))),
                 ]);

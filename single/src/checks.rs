@@ -892,6 +892,52 @@ impl TestReader {
         self.press(Key::Z, Modifiers::CTRL);
         self.press(Key::Z, Modifiers::CTRL);
         self.press(Key::Escape, Modifiers::NONE);
+        let png = PathBuf::from(format!("target/picture-{}.png", std::process::id()));
+        image::RgbaImage::from_fn(160, 80, |x, y| {
+            let x = x as f32;
+            let y = y as f32;
+            if (x - 110.).hypot(y - 25.) < 13. {
+                image::Rgba([255, 176, 35, 255])
+            } else if y > 48. + 8. * (x / 18.).sin() {
+                image::Rgba([15, 134, 144, 255])
+            } else {
+                image::Rgba([18, 78, 122, 64])
+            }
+        })
+        .save(&png)
+        .unwrap();
+        self.app.editor.arm_picture(&png);
+        self.click(point);
+        let picture = text(self);
+        assert_eq!(picture.kind, Kind::Picture);
+        self.click(start);
+        for _ in 0..20 {
+            self.step(vec![]);
+        }
+        self.capture("m22-picture");
+        let handle = point
+            + vec2(
+                page.x * (picture.bounds[2] - picture.bounds[0]) + 8.,
+                page.y * (picture.bounds[3] - picture.bounds[1]) * 0.5,
+            );
+        self.drag_mark(handle, handle - vec2(60., 0.));
+        let small = text(self);
+        let size =
+            |m: &document::Mark| page * vec2(m.bounds[2] - m.bounds[0], m.bounds[3] - m.bounds[1]);
+        assert!(
+            size(&small).x < size(&picture).x
+                && (size(&small).x / size(&small).y - 2.).abs() < 0.01
+        );
+        self.click(start);
+        self.drag_mark(start, start + vec2(65., 85.));
+        assert!(text(self).anchor[0] > small.anchor[0]);
+        self.capture("m22-moved");
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(text(self), small);
+        self.press(Key::Z, Modifiers::CTRL);
+        assert_eq!(text(self), picture);
+        self.press(Key::Z, Modifiers::CTRL);
+        self.press(Key::Escape, Modifiers::NONE);
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         if cfg!(test) {
             command.args(["--exact", "checks::reading_flow", "--nocapture"]);

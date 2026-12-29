@@ -354,6 +354,14 @@ pub fn show(
                 ToolMode(Tool::Draw(Kind::Text)),
                 loaded,
             );
+            item(
+                ui,
+                &mut action,
+                "Insert PNG picture…",
+                "",
+                ToolMode(Tool::Draw(Kind::Picture)),
+                loaded && !editor.busy(),
+            );
             item(ui, &mut action, "Signature…", "", Pending, false);
             ui.separator();
             item(

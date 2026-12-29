@@ -701,7 +701,10 @@ impl Shell {
             editor::Tool::Inspect => CursorIcon::PointingHand,
             editor::Tool::Erase => CursorIcon::Crosshair,
             editor::Tool::Draw(
-                document::Kind::Ink | document::Kind::Note | document::Kind::Text,
+                document::Kind::Ink
+                | document::Kind::Note
+                | document::Kind::Text
+                | document::Kind::Picture,
             ) => CursorIcon::Crosshair,
             _ => CursorIcon::Text,
         });
